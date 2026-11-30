@@ -32,6 +32,18 @@ if ($markerIdx -lt 0) {
 $baseHtml = $fullIndex.Substring(0, $markerIdx).TrimEnd()
 
 # =========================================================================
+# 0. Sync latest styles.css into bundled-styles
+# =========================================================================
+$stylesPath = Join-Path $rootDir "styles.css"
+if (Test-Path $stylesPath) {
+    $css = [System.IO.File]::ReadAllText($stylesPath, [System.Text.Encoding]::UTF8)
+    $stylePattern = '(?s)<style id="bundled-styles">.*?</style>'
+    $styleReplacement = "<style id=`"bundled-styles`">`n$css`n</style>"
+    $baseHtml = [System.Text.RegularExpressions.Regex]::Replace($baseHtml, $stylePattern, $styleReplacement)
+    Write-Host "  [+] Inlined latest styles.css into HTML base" -ForegroundColor Green
+}
+
+# =========================================================================
 # 1. Enhance School Credit tab with "දෙමාපියන් එළවළු ණයට ගැනීම" button
 #    & Rename "Add School" to "පාසල් පාරිභෝගිකයෙකු එක් කරන්න"
 # =========================================================================

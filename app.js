@@ -2,6 +2,121 @@
  * Central App Router, Scanner Wedge, Camera Scanner, Hotkeys & PWA Service Worker
  */
 
+/**
+ * Global Theme Manager (Dark / Light White Eye-friendly Mode)
+ */
+const ThemeManager = {
+  currentTheme: (function() {
+    try {
+      return localStorage.getItem('lankapos_theme') || 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  })(),
+
+  init() {
+    try {
+      const saved = localStorage.getItem('lankapos_theme');
+      if (saved === 'light' || saved === 'dark') {
+        this.currentTheme = saved;
+      }
+    } catch (e) {}
+    this.applyTheme(this.currentTheme);
+    this.updateUI();
+  },
+
+  getTheme() {
+    return this.currentTheme;
+  },
+
+  applyTheme(theme) {
+    this.currentTheme = (theme === 'light') ? 'light' : 'dark';
+    try {
+      localStorage.setItem('lankapos_theme', this.currentTheme);
+    } catch (e) {}
+
+    const htmlEl = document.documentElement;
+    if (this.currentTheme === 'light') {
+      htmlEl.classList.remove('dark');
+      htmlEl.classList.add('light');
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', '#f1f5f9');
+    } else {
+      htmlEl.classList.add('dark');
+      htmlEl.classList.remove('light');
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', '#0b1120');
+    }
+
+    this.updateUI();
+
+    // Re-render dashboard charts if open
+    try {
+      if (window.DashboardManager && window.App && App.currentTab === 'dashboard') {
+        DashboardManager.renderCharts();
+      }
+    } catch (e) {}
+  },
+
+  toggleTheme() {
+    const nextTheme = this.currentTheme === 'light' ? 'dark' : 'light';
+    this.applyTheme(nextTheme);
+  },
+
+  updateUI() {
+    const isLight = this.currentTheme === 'light';
+    const lang = (window.I18n && window.I18n.currentLang) || 'en';
+
+    let text = '';
+    let icon = isLight ? '🌙' : '☀️';
+
+    if (lang === 'si') {
+      text = isLight ? 'අඳුරු තේමාව' : 'සුදු තේමාව';
+    } else if (lang === 'bi') {
+      text = isLight ? 'අඳුරු (Dark)' : 'සුදු (Light)';
+    } else {
+      text = isLight ? 'Dark Mode' : 'Light Mode';
+    }
+
+    // 1. App Shell Top Header Button
+    const mainBtn = document.getElementById('themeToggleBtn');
+    if (mainBtn) {
+      const iconEl = document.getElementById('themeToggleIcon');
+      const textEl = document.getElementById('themeToggleText');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      mainBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 2. Controller Super Admin Header Button
+    const ccBtn = document.getElementById('themeToggleBtnController');
+    if (ccBtn) {
+      const iconEl = document.getElementById('themeToggleIconController');
+      const textEl = document.getElementById('themeToggleTextController');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      ccBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 3. Login Screen Button
+    const loginBtn = document.getElementById('themeToggleBtnLogin');
+    if (loginBtn) {
+      const iconEl = document.getElementById('themeToggleIconLogin');
+      const textEl = document.getElementById('themeToggleTextLogin');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      loginBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 4. Mobile Drawer Button
+    const mobileIcon = document.getElementById('themeToggleIconMobile');
+    const mobileText = document.getElementById('themeToggleTextMobile');
+    if (mobileIcon) mobileIcon.textContent = icon;
+    if (mobileText) mobileText.textContent = text;
+  }
+};
+window.ThemeManager = ThemeManager;
+
 const App = {
   currentTab: 'pos',
   scannerBuffer: '',
@@ -10,6 +125,13 @@ const App = {
 
   async init() {
     console.log('[App] Initializing Offline Supermarket POS System with Sinhala & Wholesale support...');
+
+    // 0. Initialize Theme Manager
+    try {
+      ThemeManager.init();
+    } catch (e) {
+      console.warn('[App] ThemeManager init warning:', e);
+    }
 
     // 1. Setup UI listeners and Form handlers immediately (Synchronous)
     this.setupLoginForm();

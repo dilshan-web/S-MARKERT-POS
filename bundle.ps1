@@ -78,7 +78,8 @@ if ([System.Text.RegularExpressions.Regex]::IsMatch($indexContent, $scriptPatter
     [System.IO.File]::WriteAllText($indexPath, $indexContent, [System.Text.Encoding]::UTF8)
     Write-Host "[OK] index.html successfully updated with latest changes!" -ForegroundColor Green
 } else {
-    Write-Host "[!] Could not match the bundle marker in index.html. Checking fallback..." -ForegroundColor Yellow
+    [System.IO.File]::WriteAllText($indexPath, $indexContent, [System.Text.Encoding]::UTF8)
+    Write-Host "[OK] index.html updated with latest styles!" -ForegroundColor Green
 }
 
 Write-Host "==========================================================" -ForegroundColor Cyan

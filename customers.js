@@ -867,30 +867,33 @@ const CustomerManager = {
       }
 
       allSales.forEach(s => {
-        const isCredit = (s.paymentMethod === 'credit' || Number(s.creditAmount) > 0);
-        const billTotal = Number(s.grandTotal || 0);
-        const creditPart = Number(s.creditAmount || (isCredit ? billTotal : 0));
+        const method = (s.paymentMethod || 'cash').toLowerCase();
+        const billTotal  = Number(s.grandTotal  || 0);
+        const creditPart = Number(s.creditAmount || 0);
 
-        if (isCredit) {
+        if (method === 'credit') {
+          // Pure credit sale — full bill charged to account
           ledger.push({
-            date: s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
-            ref: s.invoiceNo,
+            date:   s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
+            ref:    s.invoiceNo,
             saleId: s.id,
-            notes: `Store Invoice (${(s.paymentMethod || 'credit').toUpperCase()}) - ${s.items?.length || 0} items`,
-            debit: creditPart,
+            notes:  `Store Invoice (CREDIT) - ${s.items?.length || 0} items`,
+            debit:  billTotal,
             credit: 0
           });
-        } else {
-          // Cash/Card/Bank bill: Show full transaction with debit & credit equal (fully paid)
+        } else if (method === 'split' && creditPart > 0) {
+          // Split payment — only the unpaid credit portion is charged to account.
+          // The cash part was already collected; only creditPart affects the balance.
           ledger.push({
-            date: s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
-            ref: s.invoiceNo,
+            date:   s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
+            ref:    s.invoiceNo,
             saleId: s.id,
-            notes: `Store Bill (${(s.paymentMethod || 'CASH').toUpperCase()} Paid)`,
-            debit: billTotal,
-            credit: billTotal
+            notes:  `Store Invoice (SPLIT) - ${s.items?.length || 0} items`,
+            debit:  creditPart,
+            credit: 0
           });
         }
+        // Cash / Card / Bank — fully paid on the spot; no effect on credit balance → skip
       });
 
       manualCredits.forEach(m => {
@@ -944,6 +947,17 @@ const CustomerManager = {
           </tr>
         `;
       }).join('');
+
+      // Always keep header "Balance Due" in sync with the ledger's calculated balance
+      const calculatedBal = Math.max(0, runningBal);
+      const stmtDueEl = document.getElementById('stmtCustDue');
+      if (stmtDueEl) stmtDueEl.textContent = formatLKR(calculatedBal);
+
+      // Sync DB creditBalance with ledger so the customer list also shows the correct value
+      if (Math.abs(calculatedBal - (cust.creditBalance || 0)) > 0.01) {
+        await db.customers.update(cust.id, { creditBalance: calculatedBal });
+      }
+
     }
 
     modal.classList.remove('hidden');

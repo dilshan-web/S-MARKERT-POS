@@ -3324,6 +3324,8 @@ const I18n = {
       loginBtn: 'LOGIN',
       demoLoginsTitle: '1-Click Demo Logins:',
       logOut: 'Log Out',
+      themeLight: 'Light Mode',
+      themeDark: 'Dark Mode',
 
       // POS Terminal
       pricingMode: 'Pricing Mode:',
@@ -3617,6 +3619,8 @@ const I18n = {
       loginBtn: 'ඇතුල් වන්න',
       demoLoginsTitle: 'ක්ෂණික ආදර්ශ පිවිසුම්:',
       logOut: 'ඉවත් වන්න',
+      themeLight: 'සුදු තේමාව',
+      themeDark: 'අඳුරු තේමාව',
 
       // POS Terminal
       pricingMode: 'මිල ප්‍රකාරය:',
@@ -3910,6 +3914,8 @@ const I18n = {
       loginBtn: 'LOGIN / ඇතුල් වන්න',
       demoLoginsTitle: '1-Click Demo Logins / ක්ෂණික පිවිසුම්:',
       logOut: 'Log Out (ඉවත් වන්න)',
+      themeLight: 'සුදු තේමාව (Light)',
+      themeDark: 'අඳුරු තේමාව (Dark)',
 
       // POS Terminal
       pricingMode: 'මිල ප්‍රකාරය (Mode):',
@@ -4280,6 +4286,11 @@ const I18n = {
         }
       }
     });
+
+    // Update Theme toggle buttons with appropriate language label
+    if (window.ThemeManager && typeof window.ThemeManager.updateUI === 'function') {
+      window.ThemeManager.updateUI();
+    }
   }
 };
 
@@ -9412,30 +9423,33 @@ const CustomerManager = {
       }
 
       allSales.forEach(s => {
-        const isCredit = (s.paymentMethod === 'credit' || Number(s.creditAmount) > 0);
-        const billTotal = Number(s.grandTotal || 0);
-        const creditPart = Number(s.creditAmount || (isCredit ? billTotal : 0));
+        const method = (s.paymentMethod || 'cash').toLowerCase();
+        const billTotal  = Number(s.grandTotal  || 0);
+        const creditPart = Number(s.creditAmount || 0);
 
-        if (isCredit) {
+        if (method === 'credit') {
+          // Pure credit sale — full bill charged to account
           ledger.push({
-            date: s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
-            ref: s.invoiceNo,
+            date:   s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
+            ref:    s.invoiceNo,
             saleId: s.id,
-            notes: `Store Invoice (${(s.paymentMethod || 'credit').toUpperCase()}) - ${s.items?.length || 0} items`,
-            debit: creditPart,
+            notes:  `Store Invoice (CREDIT) - ${s.items?.length || 0} items`,
+            debit:  billTotal,
             credit: 0
           });
-        } else {
-          // Cash/Card/Bank bill: Show full transaction with debit & credit equal (fully paid)
+        } else if (method === 'split' && creditPart > 0) {
+          // Split payment — only the unpaid credit portion is charged to account.
+          // The cash part was already collected; only creditPart affects the balance.
           ledger.push({
-            date: s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
-            ref: s.invoiceNo,
+            date:   s.timestamp ? s.timestamp.slice(0, 10) : (s.date || '---'),
+            ref:    s.invoiceNo,
             saleId: s.id,
-            notes: `Store Bill (${(s.paymentMethod || 'CASH').toUpperCase()} Paid)`,
-            debit: billTotal,
-            credit: billTotal
+            notes:  `Store Invoice (SPLIT) - ${s.items?.length || 0} items`,
+            debit:  creditPart,
+            credit: 0
           });
         }
+        // Cash / Card / Bank — fully paid on the spot; no effect on credit balance → skip
       });
 
       manualCredits.forEach(m => {
@@ -9489,6 +9503,17 @@ const CustomerManager = {
           </tr>
         `;
       }).join('');
+
+      // Always keep header "Balance Due" in sync with the ledger's calculated balance
+      const calculatedBal = Math.max(0, runningBal);
+      const stmtDueEl = document.getElementById('stmtCustDue');
+      if (stmtDueEl) stmtDueEl.textContent = formatLKR(calculatedBal);
+
+      // Sync DB creditBalance with ledger so the customer list also shows the correct value
+      if (Math.abs(calculatedBal - (cust.creditBalance || 0)) > 0.01) {
+        await db.customers.update(cust.id, { creditBalance: calculatedBal });
+      }
+
     }
 
     modal.classList.remove('hidden');
@@ -15890,6 +15915,121 @@ window.DashboardManager = DashboardManager;
  * Central App Router, Scanner Wedge, Camera Scanner, Hotkeys & PWA Service Worker
  */
 
+/**
+ * Global Theme Manager (Dark / Light White Eye-friendly Mode)
+ */
+const ThemeManager = {
+  currentTheme: (function() {
+    try {
+      return localStorage.getItem('lankapos_theme') || 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  })(),
+
+  init() {
+    try {
+      const saved = localStorage.getItem('lankapos_theme');
+      if (saved === 'light' || saved === 'dark') {
+        this.currentTheme = saved;
+      }
+    } catch (e) {}
+    this.applyTheme(this.currentTheme);
+    this.updateUI();
+  },
+
+  getTheme() {
+    return this.currentTheme;
+  },
+
+  applyTheme(theme) {
+    this.currentTheme = (theme === 'light') ? 'light' : 'dark';
+    try {
+      localStorage.setItem('lankapos_theme', this.currentTheme);
+    } catch (e) {}
+
+    const htmlEl = document.documentElement;
+    if (this.currentTheme === 'light') {
+      htmlEl.classList.remove('dark');
+      htmlEl.classList.add('light');
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', '#f1f5f9');
+    } else {
+      htmlEl.classList.add('dark');
+      htmlEl.classList.remove('light');
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', '#0b1120');
+    }
+
+    this.updateUI();
+
+    // Re-render dashboard charts if open
+    try {
+      if (window.DashboardManager && window.App && App.currentTab === 'dashboard') {
+        DashboardManager.renderCharts();
+      }
+    } catch (e) {}
+  },
+
+  toggleTheme() {
+    const nextTheme = this.currentTheme === 'light' ? 'dark' : 'light';
+    this.applyTheme(nextTheme);
+  },
+
+  updateUI() {
+    const isLight = this.currentTheme === 'light';
+    const lang = (window.I18n && window.I18n.currentLang) || 'en';
+
+    let text = '';
+    let icon = isLight ? '🌙' : '☀️';
+
+    if (lang === 'si') {
+      text = isLight ? 'අඳුරු තේමාව' : 'සුදු තේමාව';
+    } else if (lang === 'bi') {
+      text = isLight ? 'අඳුරු (Dark)' : 'සුදු (Light)';
+    } else {
+      text = isLight ? 'Dark Mode' : 'Light Mode';
+    }
+
+    // 1. App Shell Top Header Button
+    const mainBtn = document.getElementById('themeToggleBtn');
+    if (mainBtn) {
+      const iconEl = document.getElementById('themeToggleIcon');
+      const textEl = document.getElementById('themeToggleText');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      mainBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 2. Controller Super Admin Header Button
+    const ccBtn = document.getElementById('themeToggleBtnController');
+    if (ccBtn) {
+      const iconEl = document.getElementById('themeToggleIconController');
+      const textEl = document.getElementById('themeToggleTextController');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      ccBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 3. Login Screen Button
+    const loginBtn = document.getElementById('themeToggleBtnLogin');
+    if (loginBtn) {
+      const iconEl = document.getElementById('themeToggleIconLogin');
+      const textEl = document.getElementById('themeToggleTextLogin');
+      if (iconEl) iconEl.textContent = icon;
+      if (textEl) textEl.textContent = text;
+      loginBtn.title = isLight ? 'Switch to Dark Mode (අඳුරු තේමාව)' : 'Switch to Light Mode (සුදු තේමාව)';
+    }
+
+    // 4. Mobile Drawer Button
+    const mobileIcon = document.getElementById('themeToggleIconMobile');
+    const mobileText = document.getElementById('themeToggleTextMobile');
+    if (mobileIcon) mobileIcon.textContent = icon;
+    if (mobileText) mobileText.textContent = text;
+  }
+};
+window.ThemeManager = ThemeManager;
+
 const App = {
   currentTab: 'pos',
   scannerBuffer: '',
@@ -15898,6 +16038,13 @@ const App = {
 
   async init() {
     console.log('[App] Initializing Offline Supermarket POS System with Sinhala & Wholesale support...');
+
+    // 0. Initialize Theme Manager
+    try {
+      ThemeManager.init();
+    } catch (e) {
+      console.warn('[App] ThemeManager init warning:', e);
+    }
 
     // 1. Setup UI listeners and Form handlers immediately (Synchronous)
     this.setupLoginForm();

@@ -52,6 +52,8 @@ const I18n = {
       loginBtn: 'LOGIN',
       demoLoginsTitle: '1-Click Demo Logins:',
       logOut: 'Log Out',
+      themeLight: 'Light Mode',
+      themeDark: 'Dark Mode',
 
       // POS Terminal
       pricingMode: 'Pricing Mode:',
@@ -345,6 +347,8 @@ const I18n = {
       loginBtn: 'ඇතුල් වන්න',
       demoLoginsTitle: 'ක්ෂණික ආදර්ශ පිවිසුම්:',
       logOut: 'ඉවත් වන්න',
+      themeLight: 'සුදු තේමාව',
+      themeDark: 'අඳුරු තේමාව',
 
       // POS Terminal
       pricingMode: 'මිල ප්‍රකාරය:',
@@ -638,6 +642,8 @@ const I18n = {
       loginBtn: 'LOGIN / ඇතුල් වන්න',
       demoLoginsTitle: '1-Click Demo Logins / ක්ෂණික පිවිසුම්:',
       logOut: 'Log Out (ඉවත් වන්න)',
+      themeLight: 'සුදු තේමාව (Light)',
+      themeDark: 'අඳුරු තේමාව (Dark)',
 
       // POS Terminal
       pricingMode: 'මිල ප්‍රකාරය (Mode):',
@@ -1008,6 +1014,11 @@ const I18n = {
         }
       }
     });
+
+    // Update Theme toggle buttons with appropriate language label
+    if (window.ThemeManager && typeof window.ThemeManager.updateUI === 'function') {
+      window.ThemeManager.updateUI();
+    }
   }
 };
 
