@@ -12416,11 +12416,14 @@ const POSManager = {
     }
 
     // 3. Customer Credit & Total Spent update
-    let customerNewBalance = 0;
+    let customerNewBalance = null;
     if (this.selectedCustomer) {
-      const cust = await db.customers.get(this.selectedCustomer.id);
+      let cust = await db.customers.get(this.selectedCustomer.id);
+      if (!cust && !isNaN(Number(this.selectedCustomer.id))) {
+        cust = await db.customers.get(Number(this.selectedCustomer.id));
+      }
       if (cust) {
-        let updatedCredit = cust.creditBalance || 0;
+        let updatedCredit = Number(cust.creditBalance || 0);
         if (creditAmount > 0) {
           updatedCredit += creditAmount;
         }
@@ -12429,7 +12432,10 @@ const POSManager = {
           creditBalance: updatedCredit,
           totalSpent: (cust.totalSpent || 0) + totals.grandTotal
         });
+      } else {
+        customerNewBalance = Number(this.selectedCustomer.creditBalance || 0) + (creditAmount > 0 ? creditAmount : 0);
       }
+      await db.sales.update(saleId, { customerNewBalance });
     }
 
     // 4. Update Shift sales stats
@@ -12540,7 +12546,7 @@ const POSManager = {
           <span>Added to Credit:</span>
           <span>${formatLKR(creditAmt || sale.grandTotal)}</span>
         </div>
-        ${sale.customerNewBalance !== undefined ? `
+        ${sale.customerNewBalance !== undefined && sale.customerNewBalance !== null ? `
           <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
             <span>Customer Total Due:</span>
             <strong>${formatLKR(sale.customerNewBalance)}</strong>
@@ -12562,7 +12568,7 @@ const POSManager = {
           <span>Added to Credit:</span>
           <span>${formatLKR(creditAmt)}</span>
         </div>
-        ${sale.customerNewBalance !== undefined ? `
+        ${sale.customerNewBalance !== undefined && sale.customerNewBalance !== null ? `
           <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
             <span>Customer Total Due:</span>
             <strong>${formatLKR(sale.customerNewBalance)}</strong>
@@ -12571,6 +12577,7 @@ const POSManager = {
       `;
     } else {
       // 3. REGULAR PAYMENT (Cash, Card, QR)
+      const custCreditBalance = Number(sale.customerNewBalance || 0);
       paymentHtml = `
         <div style="display:flex; justify-content:space-between; padding-top:3px; font-weight: 700;">
           <span style="text-transform:uppercase;">Payment (${sale.paymentMethod || 'Cash'}):</span>
@@ -12580,6 +12587,12 @@ const POSManager = {
           <div style="display:flex; justify-content:space-between; font-weight: 600;">
             <span>Change Returned:</span>
             <span>${formatLKR(sale.changeAmount || 0)}</span>
+          </div>
+        ` : ''}
+        ${sale.customerId && custCreditBalance > 0 ? `
+          <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
+            <span>Customer Credit Balance:</span>
+            <strong>${formatLKR(custCreditBalance)}</strong>
           </div>
         ` : ''}
       `;
@@ -12687,6 +12700,18 @@ const POSManager = {
   // Format and Display Thermal Receipt Modal with Store Logo Support
   async showReceiptModal(sale) {
     if (!sale) return;
+
+    if (sale.customerId && (sale.customerNewBalance === undefined || sale.customerNewBalance === null)) {
+      try {
+        let cust = await db.customers.get(sale.customerId);
+        if (!cust && !isNaN(Number(sale.customerId))) cust = await db.customers.get(Number(sale.customerId));
+        if (cust) {
+          sale = { ...sale, customerNewBalance: Number(cust.creditBalance || 0) };
+        }
+      } catch (e) {
+        console.warn('Could not load customer credit balance for receipt:', e);
+      }
+    }
 
     const storeLogo = await getSetting('store_logo', null);
     const storeName = this.cleanReceiptText(await getSetting('store_name', ''));
