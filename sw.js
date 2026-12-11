@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v3.9.2-arrow-nav-strict-search';
+﻿const CACHE_NAME = 'lankapos-v3.9.3-sms-notifications';
 
 // Core essential static assets
 const CORE_ASSETS = [
@@ -23,6 +23,7 @@ const CORE_ASSETS = [
   './shifts.js',
   './backup.js',
   './audio.js',
+  './sms.js',
   './i18n.js',
   './dexie.min.js'
 ];

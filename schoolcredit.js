@@ -189,6 +189,9 @@ const SchoolCreditManager = {
               <button onclick="SchoolCreditManager.openSchoolMealCreditModal(${s.id})" class="px-2.5 py-1 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white rounded-lg text-[11px] font-black transition flex items-center gap-1 shadow-md shadow-amber-600/30" title="දෙමාපියන් එළවළු ණයට ගැනීම (School Meal Vegetable Credit)">
                 <span>🥕</span> <span>එළවළු ණය</span>
               </button>
+              <button onclick="SMSManager.openCustomerBalanceSmsModal(${s.id})" class="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-600 text-white rounded-lg text-[11px] font-bold transition flex items-center gap-1 shadow-sm cursor-pointer" title="Send Credit Balance SMS">
+                <span>📲</span> <span>SMS</span>
+              </button>
               <button onclick="CustomerManager.openCustomerStatementModal(${s.id})" class="px-2.5 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-[11px] font-bold transition flex items-center gap-1 shadow-sm" title="සම්පූර්ණ ගනුදෙනු ඉතිහාසය හා බිල්පත් ලෙජරය (Full History & Statement)">
                 <span>📋</span> <span>ඉතිහාසය</span>
               </button>
@@ -504,6 +507,19 @@ const SchoolCreditManager = {
     }
 
     alert(`පාසල් එළවළු ණය සටහන් කිරීම සාර්ථකයි!\n\n- පාසල: ${school.name}\n- බාරගත් දෙමාපියන්: ${parentName}\n- එළවළු: ${itemsDesc}\n- ණය මුදල: Rs. ${formatLKR(amount)}\n- සමස්ත හිඟ ශේෂය: Rs. ${formatLKR(newBal)}`);
+
+    if (window.SMSManager) {
+      await SMSManager.notifyDirectCredit({
+        customerName: school.name,
+        phone: parentPhone || school.phone,
+        prevBalance: currentBal,
+        addedAmount: amount,
+        newBalance: newBal,
+        date,
+        refNo,
+        itemsDescription: itemsDesc
+      });
+    }
   },
 
   async printSchoolMealSlip(creditRecord, remainingBal = 0, schoolObj = null) {

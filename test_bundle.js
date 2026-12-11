@@ -4830,6 +4830,827 @@ const ScaleManager = {
 window.ScaleManager = ScaleManager;
 
 
+// ==================== js\sms.js ====================
+
+/**
+ * Offline, Dialog USB Dongle & Phone-Link SMS Manager (LankaPOS)
+ * - Generates formatted English & Sinhala SMS messages under the store's name
+ * - Supports POS Invoices (Cash/Card/Split/Credit), Direct Day Credit, Credit Payments & Balance Reminders
+ * - Sending Modes:
+ *   1. 'bridge'    : Dialog USB Dongle via Local Bridge (http://localhost:8787) — works even from GitHub Pages (https://)
+ *                    Supports Dialog HiLink (192.168.8.1), ZTE (192.168.0.1), and COM Port GSM modems
+ *   2. 'webserial' : Direct USB COM Port GSM Dongle via Browser Web Serial API (GitHub Pages / localhost, no bridge needed)
+ *   3. 'phonelink' : Device / Windows Phone Link SMS app via sms: URI
+ */
+
+const SMSManager = {
+  currentReceiptContext: null, // { type: 'sale', sale } or { type: 'credit_payment', record }
+  _modalState: null,
+  serialPort: null,
+  serialConnected: false,
+
+  normalizePhone(phone) {
+    if (!phone) return '';
+    let cleaned = String(phone).trim().replace(/[\s\-()]/g, '');
+    if (!cleaned) return '';
+
+    const hasPlus = cleaned.startsWith('+');
+    let digits = cleaned.replace(/[^0-9]/g, '');
+    if (!digits) return '';
+
+    // Sri Lanka normalization: 07XXXXXXXX -> +947XXXXXXXX, 7XXXXXXXX -> +947XXXXXXXX
+    if (hasPlus) {
+      return '+' + digits;
+    }
+    if (digits.startsWith('0') && digits.length === 10) {
+      return '+94' + digits.slice(1);
+    }
+    if (digits.length === 9 && digits.startsWith('7')) {
+      return '+94' + digits;
+    }
+    if (digits.startsWith('94') && digits.length >= 11) {
+      return '+' + digits;
+    }
+    return digits;
+  },
+
+  formatAmount(val) {
+    const num = Number(val || 0);
+    return 'Rs. ' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  },
+
+  async getConfig() {
+    const storeName = (await getSetting('store_name', '')) || 'LANKA MEGA SUPERMARKET';
+    const smsBizName = (await getSetting('sms_business_name', '')) || '';
+    const storePhone = (await getSetting('store_phone', '')) || '';
+    const smsLang = (await getSetting('sms_language', 'en')) || 'en';
+    const autoCreditRaw = await getSetting('sms_auto_credit', true);
+    const autoCredit = autoCreditRaw !== false && autoCreditRaw !== 'false';
+    const sendMode = (await getSetting('sms_send_mode', 'bridge')) || 'bridge';
+    const bridgeUrl = (await getSetting('sms_bridge_url', 'http://localhost:8787')) || 'http://localhost:8787';
+    const dongleType = (await getSetting('sms_dongle_type', 'auto')) || 'auto';
+    const dongleIp = (await getSetting('sms_dongle_ip', '192.168.0.1')) || '192.168.0.1';
+    const donglePassword = (await getSetting('sms_dongle_password', 'admin')) || 'admin';
+    const dongleComPort = (await getSetting('sms_dongle_com_port', '')) || '';
+
+    return {
+      businessName: (smsBizName.trim() || storeName.trim() || 'LANKA MEGA SUPERMARKET'),
+      storePhone: storePhone.trim(),
+      lang: smsLang === 'si' ? 'si' : 'en',
+      autoCredit,
+      sendMode,
+      bridgeUrl: bridgeUrl.trim().replace(/\/+$/, '') || 'http://localhost:8787',
+      dongleType,
+      dongleIp: dongleIp.trim() || '192.168.0.1',
+      donglePassword: donglePassword.trim() || 'admin',
+      dongleComPort: dongleComPort.trim()
+    };
+  },
+
+  cleanText(txt) {
+    if (!txt) return '';
+    return String(txt).replace(/\s{2,}/g, ' ').trim();
+  },
+
+  showToast(message, isError = false, fallbackData = null) {
+    try {
+      let container = document.getElementById('smsStatusToast');
+      if (!container) {
+        container = document.createElement('div');
+        container.id = 'smsStatusToast';
+        container.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:99999;max-width:340px;';
+        document.body.appendChild(container);
+      }
+
+      const bg = isError ? '#881337' : '#064e3b';
+      const border = isError ? '#fb7185' : '#34d399';
+      container.innerHTML = `
+        <div style="background:${bg};border:1px solid ${border};color:#fff;padding:10px 14px;border-radius:12px;font-size:12px;box-shadow:0 10px 25px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <span style="font-weight:600;line-height:1.35;">${message}</span>
+            <button type="button" onclick="document.getElementById('smsStatusToast').remove()" style="background:none;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;line-height:1;">&times;</button>
+          </div>
+          ${fallbackData ? `<button type="button" id="smsToastRetryBtn" style="align-self:flex-start;background:rgba(255,255,255,0.18);border:none;color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">Open SMS Modal / Copy</button>` : ''}
+        </div>
+      `;
+
+      if (fallbackData) {
+        const btn = document.getElementById('smsToastRetryBtn');
+        if (btn) {
+          btn.onclick = () => {
+            container.remove();
+            this._openModal({
+              title: fallbackData.title || 'Send SMS',
+              customerName: fallbackData.customerName || 'Customer',
+              phone: fallbackData.phone || '',
+              lang: fallbackData.lang || 'en',
+              buildMessage: () => fallbackData.message || ''
+            });
+          };
+        }
+      }
+
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => {
+        const el = document.getElementById('smsStatusToast');
+        if (el) el.remove();
+      }, isError ? 9000 : 4500);
+    } catch (e) {}
+  },
+
+  buildInvoiceSms(sale, cfg, langOverride = null) {
+    const lang = langOverride || cfg.lang || 'en';
+    const biz = this.cleanText(cfg.businessName);
+    const dateStr = sale.timestamp
+      ? new Date(sale.timestamp).toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : new Date().toLocaleString();
+    const custName = this.cleanText(sale.customerName) || (lang === 'si' ? 'පාරිභෝගිකයා' : 'Walk-in Customer');
+
+    const items = Array.isArray(sale.items) ? sale.items : [];
+    const itemLines = items.map((it, idx) => {
+      const name = this.cleanText(it.name || it.productName) || 'Item';
+      const qty = Number(it.qty || 1);
+      const unit = this.cleanText(it.unit) || '';
+      const total = Number(it.total || 0).toFixed(2);
+      return `${idx + 1}. ${name} (${qty}${unit ? ' ' + unit : ''}) = ${total}`;
+    });
+
+    const creditAmt = Number(sale.creditAmount || 0);
+    const isCreditOrSplit = sale.paymentMethod === 'credit' || sale.paymentMethod === 'split' || creditAmt > 0;
+    const paidCash = (sale.paidCash !== undefined && sale.paidCash !== null)
+      ? Number(sale.paidCash)
+      : (sale.paymentMethod === 'credit' ? 0
+        : (sale.paymentMethod === 'split' && creditAmt > 0)
+          ? Math.max(0, Number(sale.grandTotal || 0) - creditAmt)
+          : Number(sale.tenderedAmount || sale.grandTotal || 0));
+
+    const hasNewBal = sale.customerNewBalance !== undefined && sale.customerNewBalance !== null;
+    const newBal = hasNewBal ? Number(sale.customerNewBalance) : 0;
+    const prevBal = (sale.customerPrevBalance !== undefined && sale.customerPrevBalance !== null)
+      ? Number(sale.customerPrevBalance)
+      : Math.max(0, newBal - creditAmt);
+
+    const lines = [];
+    lines.push(`[${biz}]`);
+
+    if (lang === 'si') {
+      lines.push(isCreditOrSplit ? `ණය බිල්පත: ${sale.invoiceNo}` : `බිල්පත (Invoice): ${sale.invoiceNo}`);
+      lines.push(`දිනය: ${dateStr}`);
+      lines.push(`නම: ${custName}`);
+      if (itemLines.length > 0) {
+        lines.push('භාණ්ඩ:');
+        lines.push(...itemLines);
+      }
+      if (Number(sale.totalDiscount || 0) > 0) {
+        lines.push(`වට්ටම: -${this.formatAmount(sale.totalDiscount)}`);
+      }
+      lines.push(`බිල් මුළු ගණන: ${this.formatAmount(sale.grandTotal)}`);
+
+      if (isCreditOrSplit) {
+        if (paidCash > 0) {
+          lines.push(`අද ගෙවූ මුදල: ${this.formatAmount(paidCash)}`);
+        }
+        if (sale.customerId) {
+          lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(prevBal)}`);
+          lines.push(`අද ණයට එකතු: +${this.formatAmount(creditAmt || sale.grandTotal)}`);
+          lines.push(`අද මුළු ණය ශේෂය: ${this.formatAmount(newBal)}`);
+        } else {
+          lines.push(`ණය මුදල: ${this.formatAmount(creditAmt || sale.grandTotal)}`);
+        }
+      } else {
+        const payLabel = (sale.paymentMethod || 'cash').toUpperCase();
+        lines.push(`ගෙවූ මුදල (${payLabel}): ${this.formatAmount(sale.tenderedAmount || sale.grandTotal)}`);
+        if (sale.paymentMethod === 'cash' && Number(sale.changeAmount || 0) > 0) {
+          lines.push(`ඉතිරි මුදල: ${this.formatAmount(sale.changeAmount)}`);
+        }
+        if (sale.customerId && newBal > 0) {
+          lines.push(`පවතින ණය ශේෂය: ${this.formatAmount(newBal)}`);
+        }
+      }
+      lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි! නැවත එන්න.');
+    } else {
+      lines.push(isCreditOrSplit ? `CREDIT INVOICE: ${sale.invoiceNo}` : `INVOICE: ${sale.invoiceNo}`);
+      lines.push(`Date: ${dateStr}`);
+      lines.push(`Customer: ${custName}`);
+      if (itemLines.length > 0) {
+        lines.push('Items:');
+        lines.push(...itemLines);
+      }
+      if (Number(sale.totalDiscount || 0) > 0) {
+        lines.push(`Discount: -${this.formatAmount(sale.totalDiscount)}`);
+      }
+      lines.push(`Grand Total: ${this.formatAmount(sale.grandTotal)}`);
+
+      if (isCreditOrSplit) {
+        if (paidCash > 0) {
+          lines.push(`Cash Paid: ${this.formatAmount(paidCash)}`);
+        }
+        if (sale.customerId) {
+          lines.push(`Prev. Credit Balance: ${this.formatAmount(prevBal)}`);
+          lines.push(`Today Credit Added: +${this.formatAmount(creditAmt || sale.grandTotal)}`);
+          lines.push(`Today Total Balance: ${this.formatAmount(newBal)}`);
+        } else {
+          lines.push(`Credit Amount: ${this.formatAmount(creditAmt || sale.grandTotal)}`);
+        }
+      } else {
+        const payLabel = (sale.paymentMethod || 'cash').toUpperCase();
+        lines.push(`Paid (${payLabel}): ${this.formatAmount(sale.tenderedAmount || sale.grandTotal)}`);
+        if (sale.paymentMethod === 'cash' && Number(sale.changeAmount || 0) > 0) {
+          lines.push(`Change: ${this.formatAmount(sale.changeAmount)}`);
+        }
+        if (sale.customerId && newBal > 0) {
+          lines.push(`Credit Balance Due: ${this.formatAmount(newBal)}`);
+        }
+      }
+      lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you for shopping with us!');
+    }
+
+    return lines.join('\n');
+  },
+
+  buildDirectCreditSms(data, cfg, langOverride = null) {
+    const lang = langOverride || cfg.lang || 'en';
+    const biz = this.cleanText(cfg.businessName);
+    const custName = this.cleanText(data.customerName) || 'Customer';
+    const dateStr = data.date || new Date().toISOString().slice(0, 10);
+    const prevBal = Number(data.prevBalance || 0);
+    const addedAmt = Number(data.addedAmount || 0);
+    const newBal = Number(data.newBalance !== undefined ? data.newBalance : (prevBal + addedAmt));
+    const lines = [`[${biz}]`];
+
+    if (lang === 'si') {
+      lines.push('ණය ගිණුම් යාවත්කාලීන කිරීම');
+      lines.push(`දිනය: ${dateStr}`);
+      if (data.refNo) lines.push(`යොමු අංකය: ${data.refNo}`);
+      lines.push(`නම: ${custName}`);
+      if (data.itemsDescription) lines.push(`විස්තර: ${this.cleanText(data.itemsDescription)}`);
+      lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(prevBal)}`);
+      lines.push(`අද ණයට එකතු: +${this.formatAmount(addedAmt)}`);
+      lines.push(`අද මුළු ණය ශේෂය: ${this.formatAmount(newBal)}`);
+      lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
+    } else {
+      lines.push('Credit Account Update');
+      lines.push(`Date: ${dateStr}`);
+      if (data.refNo) lines.push(`Ref: ${data.refNo}`);
+      lines.push(`Customer: ${custName}`);
+      if (data.itemsDescription) lines.push(`Details: ${this.cleanText(data.itemsDescription)}`);
+      lines.push(`Prev. Credit Balance: ${this.formatAmount(prevBal)}`);
+      lines.push(`Today Credit Added: +${this.formatAmount(addedAmt)}`);
+      lines.push(`Today Total Balance: ${this.formatAmount(newBal)}`);
+      lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you!');
+    }
+    return lines.join('\n');
+  },
+
+  buildCreditPaymentSms(record, cfg, langOverride = null) {
+    const lang = langOverride || cfg.lang || 'en';
+    const biz = this.cleanText(cfg.businessName);
+    const custName = this.cleanText(record.customerName) || 'Customer';
+    const dateStr = record.date
+      ? new Date(record.date).toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : new Date().toLocaleString();
+    const method = (record.paymentMethod || 'cash').toUpperCase();
+    const lines = [`[${biz}]`];
+
+    if (lang === 'si') {
+      lines.push(`ණය ගෙවීම් රිසිට්පත: ${record.receiptNo || ''}`);
+      lines.push(`දිනය: ${dateStr}`);
+      lines.push(`නම: ${custName}`);
+      lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(record.prevBalance)}`);
+      lines.push(`අද ගෙවූ මුදල (${method}): -${this.formatAmount(record.amount)}`);
+      lines.push(`අද ඉතිරි ණය ශේෂය: ${this.formatAmount(record.remainingBalance)}`);
+      lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
+    } else {
+      lines.push(`Credit Payment Receipt: ${record.receiptNo || ''}`);
+      lines.push(`Date: ${dateStr}`);
+      lines.push(`Customer: ${custName}`);
+      lines.push(`Prev. Credit Balance: ${this.formatAmount(record.prevBalance)}`);
+      lines.push(`Paid Today (${method}): -${this.formatAmount(record.amount)}`);
+      lines.push(`Today Remaining Balance: ${this.formatAmount(record.remainingBalance)}`);
+      lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you for your payment!');
+    }
+    return lines.join('\n');
+  },
+
+  buildBalanceReminderSms(customer, cfg, langOverride = null) {
+    const lang = langOverride || cfg.lang || 'en';
+    const biz = this.cleanText(cfg.businessName);
+    const custName = this.cleanText(customer.name) || 'Customer';
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const bal = Number(customer.creditBalance || 0);
+    const lines = [`[${biz}]`];
+
+    if (lang === 'si') {
+      lines.push('ණය ශේෂ දැනුම්දීම');
+      lines.push(`දිනය: ${dateStr}`);
+      lines.push(`නම: ${custName}`);
+      lines.push(`දැනට පවතින මුළු ණය ශේෂය: ${this.formatAmount(bal)}`);
+      if (bal > 0) {
+        lines.push('කරුණාකර හැකි ඉක්මනින් පියවීමට කටයුතු කරන්න.');
+      }
+      lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
+    } else {
+      lines.push('Credit Balance Reminder');
+      lines.push(`Date: ${dateStr}`);
+      lines.push(`Customer: ${custName}`);
+      lines.push(`Outstanding Credit Balance: ${this.formatAmount(bal)}`);
+      if (bal > 0) {
+        lines.push('Kindly settle at your earliest convenience.');
+      }
+      lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you!');
+    }
+    return lines.join('\n');
+  },
+
+  // =========================================================
+  // TRANSPORT 1: Local Dialog Dongle Bridge (http://localhost:8787)
+  // =========================================================
+  async sendViaBridge(phone, message, cfg) {
+    const normalized = this.normalizePhone(phone);
+    if (!normalized) throw new Error('Invalid phone number');
+
+    const res = await fetch(`${cfg.bridgeUrl}/api/send-sms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone: normalized,
+        message,
+        dongleType: cfg.dongleType || 'auto',
+        dongleIp: cfg.dongleIp || '192.168.0.1',
+        donglePassword: cfg.donglePassword || 'admin',
+        comPort: cfg.dongleComPort || ''
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `Bridge error (${res.status})`);
+    }
+    return data;
+  },
+
+  async testDongleBridge() {
+    const statusEl = document.getElementById('smsDongleStatusText');
+    if (statusEl) {
+      statusEl.textContent = 'Checking Dialog Dongle Bridge...';
+      statusEl.className = 'text-xs font-semibold text-amber-400';
+    }
+    try {
+      const cfg = await this.getConfig();
+      const ipInput = document.getElementById('setting_sms_dongle_ip')?.value.trim() || cfg.dongleIp;
+      const typeInput = document.getElementById('setting_sms_dongle_type')?.value || cfg.dongleType;
+      const comInput = document.getElementById('setting_sms_dongle_com_port')?.value.trim() || cfg.dongleComPort;
+
+      const qs = new URLSearchParams({ ip: ipInput, type: typeInput, comPort: comInput }).toString();
+      const res = await fetch(`${cfg.bridgeUrl}/api/status?${qs}`);
+      const data = await res.json();
+      if (data.detectedIp) {
+        const ipEl = document.getElementById('setting_sms_dongle_ip');
+        if (ipEl) ipEl.value = data.detectedIp;
+      }
+      if (statusEl) {
+        statusEl.textContent = `✅ Bridge Running — ${data.detectedSummary || 'Ready'}`;
+        statusEl.className = 'text-xs font-semibold text-emerald-400';
+      }
+      return data;
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = '❌ SMS Bridge not running. Double-click start_sms_bridge.bat on your laptop.';
+        statusEl.className = 'text-xs font-semibold text-rose-400';
+      }
+      return null;
+    }
+  },
+
+  // =========================================================
+  // TRANSPORT 2: Direct Web Serial COM Port GSM Modem (AT Commands)
+  // =========================================================
+  async connectWebSerialDongle(interactive = true) {
+    if (!('serial' in navigator)) {
+      if (interactive) {
+        alert('Web Serial API is only supported in Chrome / Edge on HTTPS (GitHub Pages) or localhost.');
+      }
+      return false;
+    }
+
+    try {
+      let port = this.serialPort;
+      if (!port) {
+        const ports = await navigator.serial.getPorts();
+        const savedVid = localStorage.getItem('lankapos_sms_serial_vid');
+        const savedPid = localStorage.getItem('lankapos_sms_serial_pid');
+        if (ports && ports.length > 0 && !interactive) {
+          port = ports.find(p => {
+            const info = p.getInfo ? p.getInfo() : {};
+            return savedVid && String(info.usbVendorId) === savedVid && String(info.usbProductId) === savedPid;
+          }) || null;
+        } else if (interactive) {
+          port = await navigator.serial.requestPort();
+        }
+      }
+      if (!port) return false;
+
+      if (!port.readable || !port.writable) {
+        await port.open({ baudRate: 115200 });
+      }
+      try {
+        const info = port.getInfo ? port.getInfo() : {};
+        if (info.usbVendorId) localStorage.setItem('lankapos_sms_serial_vid', String(info.usbVendorId));
+        if (info.usbProductId) localStorage.setItem('lankapos_sms_serial_pid', String(info.usbProductId));
+      } catch (e) {}
+      this.serialPort = port;
+      this.serialConnected = true;
+
+      const statusEl = document.getElementById('smsDongleStatusText');
+      if (statusEl) {
+        statusEl.textContent = '✅ USB COM Port Dongle Connected (Web Serial Ready)';
+        statusEl.className = 'text-xs font-semibold text-emerald-400';
+      }
+      return true;
+    } catch (err) {
+      this.serialConnected = false;
+      if (interactive) {
+        alert('Could not connect COM Port Dongle: ' + (err.message || err));
+      }
+      return false;
+    }
+  },
+
+  _toUcs2Hex(str) {
+    let hex = '';
+    for (let i = 0; i < str.length; i++) {
+      hex += str.charCodeAt(i).toString(16).padStart(4, '0').toUpperCase();
+    }
+    return hex;
+  },
+
+  async _writeAndReadAt(writer, reader, cmd, waitPattern = /OK|ERROR|>/, timeoutMs = 4000) {
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    await writer.write(enc.encode(cmd));
+
+    let buf = '';
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const readPromise = reader.read();
+      const timeoutPromise = new Promise(r => setTimeout(() => r({ timeout: true }), 400));
+      const res = await Promise.race([readPromise, timeoutPromise]);
+      if (res && !res.timeout && res.value) {
+        buf += dec.decode(res.value);
+        if (waitPattern.test(buf)) return buf;
+      }
+      if (res && res.done) break;
+    }
+    return buf;
+  },
+
+  async sendViaWebSerial(phone, message) {
+    const normalized = this.normalizePhone(phone);
+    if (!normalized) throw new Error('Invalid phone number');
+
+    if (!this.serialPort || !this.serialPort.writable) {
+      const ok = await this.connectWebSerialDongle(true);
+      if (!ok) throw new Error('COM Port Dongle not connected');
+    }
+
+    const writer = this.serialPort.writable.getWriter();
+    const reader = this.serialPort.readable.getReader();
+
+    try {
+      const atRes = await this._writeAndReadAt(writer, reader, 'AT\r', /OK|ERROR/, 2500);
+      if (!/OK/.test(atRes)) throw new Error('Modem did not reply OK to AT');
+
+      const cmgfRes = await this._writeAndReadAt(writer, reader, 'AT+CMGF=1\r', /OK|ERROR/, 2500);
+      if (!/OK/.test(cmgfRes)) throw new Error('Modem rejected AT+CMGF=1');
+
+      const hasUnicode = /[^\x00-\x7F]/.test(message);
+      if (hasUnicode) {
+        await this._writeAndReadAt(writer, reader, 'AT+CSCS="UCS2"\r', /OK|ERROR/, 2000);
+        await this._writeAndReadAt(writer, reader, 'AT+CSMP=17,167,0,8\r', /OK|ERROR/, 2000);
+        const prompt = await this._writeAndReadAt(writer, reader, `AT+CMGS="${this._toUcs2Hex(normalized)}"\r`, />|ERROR/, 3000);
+        if (!/>/.test(prompt)) throw new Error('Modem did not accept UCS2 recipient');
+        const sendRes = await this._writeAndReadAt(writer, reader, this._toUcs2Hex(message) + '\x1A', /OK|\+CMGS:|ERROR/, 10000);
+        if (!/OK|\+CMGS:/.test(sendRes)) throw new Error('SMS send failed: ' + sendRes);
+      } else {
+        await this._writeAndReadAt(writer, reader, 'AT+CSCS="GSM"\r', /OK|ERROR/, 2000);
+        const prompt = await this._writeAndReadAt(writer, reader, `AT+CMGS="${normalized}"\r`, />|ERROR/, 3000);
+        if (!/>/.test(prompt)) throw new Error('Modem did not enter text prompt');
+        const sendRes = await this._writeAndReadAt(writer, reader, message + '\x1A', /OK|\+CMGS:|ERROR/, 10000);
+        if (!/OK|\+CMGS:/.test(sendRes)) throw new Error('SMS send failed: ' + sendRes);
+      }
+      return { ok: true, provider: 'webserial' };
+    } finally {
+      try { writer.releaseLock(); } catch (e) {}
+      try { reader.releaseLock(); } catch (e) {}
+    }
+  },
+
+  // =========================================================
+  // TRANSPORT 3: Native Device / Phone Link sms: URI
+  // =========================================================
+  launchSmsUri(phone, message) {
+    const normalized = this.normalizePhone(phone);
+    if (!normalized) {
+      alert('කරුණාකර වලංගු දුරකථන අංකයක් ඇතුළත් කරන්න (Please enter a valid phone number).');
+      return false;
+    }
+
+    const smsUrl = `sms:${normalized}?body=${encodeURIComponent(message || '')}`;
+    const a = document.createElement('a');
+    a.href = smsUrl;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (e) {}
+    }, 300);
+    return true;
+  },
+
+  // =========================================================
+  // UNIFIED DISPATCHER
+  // =========================================================
+  async dispatchSms(phone, message, { interactive = true, title = 'Send SMS', customerName = '' } = {}) {
+    const cfg = await this.getConfig();
+    const normalized = this.normalizePhone(phone);
+    if (!normalized) {
+      if (interactive) {
+        alert('කරුණාකර වලංගු දුරකථන අංකයක් ඇතුළත් කරන්න (Please enter a valid phone number).');
+      }
+      return false;
+    }
+
+    if (cfg.sendMode === 'phonelink') {
+      return this.launchSmsUri(normalized, message);
+    }
+
+    if (cfg.sendMode === 'webserial') {
+      try {
+        await this.sendViaWebSerial(normalized, message);
+        this.showToast(`✅ SMS sent via COM Dongle to ${normalized}`);
+        return true;
+      } catch (err) {
+        const msg = `⚠️ COM Dongle SMS failed: ${err.message || err}`;
+        if (interactive) {
+          alert(msg);
+        } else {
+          this.showToast(msg, true, { title, customerName, phone: normalized, lang: cfg.lang, message });
+        }
+        return false;
+      }
+    }
+
+    // Default: 'bridge' (Dialog Dongle via Local Bridge on http://localhost:8787)
+    try {
+      await this.sendViaBridge(normalized, message, cfg);
+      this.showToast(`✅ Dialog Dongle SMS sent to ${normalized}`);
+      return true;
+    } catch (err) {
+      const errText = err.message || 'Bridge unavailable';
+      if (interactive) {
+        const usePhone = confirm(`❌ Dialog Dongle SMS යැවීමට නොහැකි විය:\n${errText}\n\n(start_sms_bridge.bat run කර Dialog Dongle එක ගසා ඇත්දැයි බලන්න.)\n\nඒ වෙනුවට Phone/SMS app එකෙන් open කරන්නද?`);
+        if (usePhone) {
+          return this.launchSmsUri(normalized, message);
+        }
+      } else {
+        this.showToast(`⚠️ Dongle SMS not sent (${errText})`, true, { title, customerName, phone: normalized, lang: cfg.lang, message });
+      }
+      return false;
+    }
+  },
+
+  async notifyCreditSale(sale) {
+    if (!sale || !sale.customerId) return;
+    const creditAmt = Number(sale.creditAmount || 0);
+    if (creditAmt <= 0 && sale.paymentMethod !== 'credit' && sale.paymentMethod !== 'split') return;
+
+    const cfg = await this.getConfig();
+    if (!cfg.autoCredit) return;
+
+    let phone = sale.customerPhone || '';
+    if (!phone) {
+      try {
+        let cust = await db.customers.get(sale.customerId);
+        if (!cust && !isNaN(Number(sale.customerId))) cust = await db.customers.get(Number(sale.customerId));
+        if (cust) phone = cust.phone || '';
+      } catch (e) {}
+    }
+
+    if (!this.normalizePhone(phone)) return;
+    const msg = this.buildInvoiceSms(sale, cfg);
+    setTimeout(() => {
+      this.dispatchSms(phone, msg, {
+        interactive: false,
+        title: `Credit Invoice SMS (${sale.invoiceNo || ''})`,
+        customerName: sale.customerName || 'Customer'
+      });
+    }, 250);
+  },
+
+  async notifyDirectCredit(data) {
+    if (!data) return;
+    const cfg = await this.getConfig();
+    if (!cfg.autoCredit) return;
+    if (!this.normalizePhone(data.phone)) return;
+
+    const msg = this.buildDirectCreditSms(data, cfg);
+    setTimeout(() => {
+      this.dispatchSms(data.phone, msg, {
+        interactive: false,
+        title: 'Credit Update SMS',
+        customerName: data.customerName || 'Customer'
+      });
+    }, 200);
+  },
+
+  async notifyCreditPayment(paymentRecord) {
+    if (!paymentRecord) return;
+    const cfg = await this.getConfig();
+    if (!cfg.autoCredit) return;
+    if (!this.normalizePhone(paymentRecord.customerPhone)) return;
+
+    const msg = this.buildCreditPaymentSms(paymentRecord, cfg);
+    setTimeout(() => {
+      this.dispatchSms(paymentRecord.customerPhone, msg, {
+        interactive: false,
+        title: `Payment SMS (${paymentRecord.receiptNo || ''})`,
+        customerName: paymentRecord.customerName || 'Customer'
+      });
+    }, 250);
+  },
+
+  async sendFromActiveReceiptModal() {
+    const ctx = this.currentReceiptContext;
+    if (!ctx) {
+      if (window.POSManager && POSManager.currentReceiptSale) {
+        await this.openSaleInvoiceSmsModal(POSManager.currentReceiptSale);
+      }
+      return;
+    }
+
+    if (ctx.type === 'credit_payment' && ctx.record) {
+      await this.openCreditPaymentSmsModal(ctx.record);
+    } else if (ctx.sale) {
+      await this.openSaleInvoiceSmsModal(ctx.sale);
+    }
+  },
+
+  async openSaleInvoiceSmsModal(sale) {
+    if (!sale) return;
+    const cfg = await this.getConfig();
+
+    let phone = sale.customerPhone || '';
+    if (sale.customerId) {
+      try {
+        let cust = await db.customers.get(sale.customerId);
+        if (!cust && !isNaN(Number(sale.customerId))) cust = await db.customers.get(Number(sale.customerId));
+        if (cust) {
+          if (!phone) phone = cust.phone || '';
+          if (sale.customerNewBalance === undefined || sale.customerNewBalance === null) {
+            sale = { ...sale, customerNewBalance: Number(cust.creditBalance || 0) };
+          }
+        }
+      } catch (e) {}
+    }
+
+    this._openModal({
+      title: `Invoice SMS (${sale.invoiceNo || ''})`,
+      customerName: sale.customerName || 'Walk-in Customer',
+      phone,
+      lang: cfg.lang,
+      buildMessage: (lang) => this.buildInvoiceSms(sale, cfg, lang)
+    });
+  },
+
+  async openCreditPaymentSmsModal(record) {
+    if (!record) return;
+    const cfg = await this.getConfig();
+    this._openModal({
+      title: `Credit Payment SMS (${record.receiptNo || ''})`,
+      customerName: record.customerName || 'Customer',
+      phone: record.customerPhone || '',
+      lang: cfg.lang,
+      buildMessage: (lang) => this.buildCreditPaymentSms(record, cfg, lang)
+    });
+  },
+
+  async openCustomerBalanceSmsModal(customerId) {
+    let cust = await db.customers.get(customerId);
+    if (!cust && !isNaN(Number(customerId))) cust = await db.customers.get(Number(customerId));
+    if (!cust) return;
+
+    const cfg = await this.getConfig();
+    this._openModal({
+      title: 'Customer Credit Balance SMS',
+      customerId: cust.id,
+      customerName: cust.name || 'Customer',
+      phone: cust.phone || '',
+      lang: cfg.lang,
+      buildMessage: (lang) => this.buildBalanceReminderSms(cust, cfg, lang)
+    });
+  },
+
+  _openModal({ title, customerId = null, customerName = '', phone = '', lang = 'en', buildMessage }) {
+    const modal = document.getElementById('smsSendModal');
+    if (!modal) {
+      const msg = buildMessage(lang);
+      const targetPhone = phone || prompt(`Enter phone number for ${customerName}:`);
+      if (targetPhone) this.dispatchSms(targetPhone, msg, { interactive: true, title, customerName });
+      return;
+    }
+
+    this._modalState = { customerId, customerName, buildMessage };
+
+    const titleEl = document.getElementById('smsModalTitle');
+    const custEl = document.getElementById('smsModalCustomerName');
+    const phoneInput = document.getElementById('smsModalPhoneInput');
+    const langSelect = document.getElementById('smsModalLangSelect');
+    const msgInput = document.getElementById('smsModalMessageInput');
+
+    if (titleEl) titleEl.textContent = title || 'Send SMS';
+    if (custEl) custEl.textContent = customerName || 'Customer';
+    if (phoneInput) phoneInput.value = phone || '';
+    if (langSelect) langSelect.value = lang === 'si' ? 'si' : 'en';
+    if (msgInput) msgInput.value = buildMessage(lang === 'si' ? 'si' : 'en');
+
+    this.updateCharCount();
+    modal.classList.remove('hidden');
+
+    if (!phone && phoneInput) {
+      setTimeout(() => { phoneInput.focus(); }, 100);
+    }
+  },
+
+  onModalLangChange() {
+    if (!this._modalState || typeof this._modalState.buildMessage !== 'function') return;
+    const lang = document.getElementById('smsModalLangSelect')?.value || 'en';
+    const msgInput = document.getElementById('smsModalMessageInput');
+    if (msgInput) {
+      msgInput.value = this._modalState.buildMessage(lang);
+      this.updateCharCount();
+    }
+  },
+
+  updateCharCount() {
+    const msg = document.getElementById('smsModalMessageInput')?.value || '';
+    const countEl = document.getElementById('smsModalCharCount');
+    if (countEl) {
+      countEl.textContent = `${msg.length} chars`;
+    }
+  },
+
+  async sendFromModal() {
+    const phone = document.getElementById('smsModalPhoneInput')?.value.trim() || '';
+    const message = document.getElementById('smsModalMessageInput')?.value || '';
+    if (!message.trim()) {
+      alert('SMS message cannot be empty.');
+      return;
+    }
+
+    if (this._modalState?.customerId && phone) {
+      try {
+        const cust = await db.customers.get(this._modalState.customerId);
+        if (cust && !cust.phone) {
+          await db.customers.update(cust.id, { phone });
+          if (window.CustomerManager) {
+            CustomerManager.renderCustomerTable();
+            if (CustomerManager.renderCreditTab) CustomerManager.renderCreditTab();
+          }
+          if (window.SchoolCreditManager) SchoolCreditManager.init();
+        }
+      } catch (e) {}
+    }
+
+    const ok = await this.dispatchSms(phone, message, {
+      interactive: true,
+      title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
+      customerName: this._modalState?.customerName || 'Customer'
+    });
+    if (ok) {
+      document.getElementById('smsSendModal')?.classList.add('hidden');
+    }
+  },
+
+  async copyFromModal() {
+    const message = document.getElementById('smsModalMessageInput')?.value || '';
+    if (!message) return;
+    try {
+      await navigator.clipboard.writeText(message);
+      alert('SMS පණිවිඩය Copy කරන ලදී! (SMS text copied to clipboard)');
+    } catch (e) {
+      const msgInput = document.getElementById('smsModalMessageInput');
+      if (msgInput) {
+        msgInput.select();
+        document.execCommand('copy');
+        alert('SMS text copied!');
+      }
+    }
+  }
+};
+
+window.SMSManager = SMSManager;
+
+
 // ==================== js\pos.js ====================
 
 /**
@@ -6417,6 +7238,7 @@ const POSManager = {
     }
 
     // 3. Customer Credit & Total Spent update
+    let customerPrevBalance = null;
     let customerNewBalance = null;
     if (this.selectedCustomer) {
       let cust = await db.customers.get(this.selectedCustomer.id);
@@ -6424,7 +7246,8 @@ const POSManager = {
         cust = await db.customers.get(Number(this.selectedCustomer.id));
       }
       if (cust) {
-        let updatedCredit = Number(cust.creditBalance || 0);
+        customerPrevBalance = Number(cust.creditBalance || 0);
+        let updatedCredit = customerPrevBalance;
         if (creditAmount > 0) {
           updatedCredit += creditAmount;
         }
@@ -6434,9 +7257,10 @@ const POSManager = {
           totalSpent: (cust.totalSpent || 0) + totals.grandTotal
         });
       } else {
-        customerNewBalance = Number(this.selectedCustomer.creditBalance || 0) + (creditAmount > 0 ? creditAmount : 0);
+        customerPrevBalance = Number(this.selectedCustomer.creditBalance || 0);
+        customerNewBalance = customerPrevBalance + (creditAmount > 0 ? creditAmount : 0);
       }
-      await db.sales.update(saleId, { customerNewBalance });
+      await db.sales.update(saleId, { customerPrevBalance, customerNewBalance });
     }
 
     // 4. Update Shift sales stats
@@ -6452,6 +7276,7 @@ const POSManager = {
     this.lastCompletedSale = {
       ...saleRecord,
       id: saleId,
+      customerPrevBalance,
       customerNewBalance,
       items: JSON.parse(JSON.stringify(this.cart))
     };
@@ -6472,6 +7297,11 @@ const POSManager = {
     }
 
     await this.showReceiptModal(this.lastCompletedSale);
+
+    // Auto-trigger Credit SMS when credit is added today & customer phone exists
+    if (window.SMSManager && creditAmount > 0 && this.lastCompletedSale.customerId) {
+      await SMSManager.notifyCreditSale(this.lastCompletedSale);
+    }
   },
 
   // Format and Display Thermal Receipt Modal with Store Logo Support
@@ -6753,6 +7583,9 @@ const POSManager = {
       storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl
     };
     this.currentReceiptSale = sale;
+    if (window.SMSManager) {
+      SMSManager.currentReceiptContext = { type: 'sale', sale };
+    }
 
     const htmlContent = this.buildThermalReceiptHtml(sale, this.currentReceiptSettings, barcodeDataUrl);
 
@@ -6972,6 +7805,9 @@ ${closeHtml}`);
             <button onclick="POSManager.reprintPastReceipt('${sale.id}')" class="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-sky-600/30">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
               <span>Reprint</span>
+            </button>
+            <button onclick="POSManager.sendPastInvoiceSms('${sale.id}')" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-indigo-600/30" title="Send Invoice via SMS">
+              <span>📲</span> <span>SMS</span>
             </button>
             <button onclick="POSManager.editInvoice('${sale.id}')" class="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-amber-600/30" title="Edit bill / Load into Cart for re-billing">
               <span>✏️</span> <span>Edit</span>
@@ -7351,6 +8187,36 @@ ${closeHtml}`);
     };
 
     await this.showReceiptModal(fullSale);
+  },
+
+  async sendPastInvoiceSms(saleId) {
+    if (!window.SMSManager) return;
+    let sale = await db.sales.get(saleId);
+    if (!sale && !isNaN(Number(saleId))) sale = await db.sales.get(Number(saleId));
+    if (!sale) {
+      sale = (await db.sales.toArray()).find(s => s.id == saleId || s.invoiceNo === saleId);
+    }
+    if (!sale) return;
+
+    let items = await db.saleItems.where('saleId').equals(sale.id).toArray();
+    if (!items || items.length === 0) {
+      items = (await db.saleItems.toArray()).filter(it => it.saleId == sale.id || String(it.saleId) === String(sale.id) || (sale.invoiceNo && it.invoiceNo === sale.invoiceNo));
+    }
+    const fullSale = {
+      ...sale,
+      items: items.map(it => ({
+        name: it.productName,
+        sku: it.sku,
+        unit: it.unit || 'pcs',
+        costPrice: it.costPrice,
+        markedPrice: it.markedPrice || it.price,
+        price: it.price,
+        qty: it.qty,
+        total: it.total
+      }))
+    };
+
+    await SMSManager.openSaleInvoiceSmsModal(fullSale);
   }
 };
 
@@ -8647,6 +9513,9 @@ const CustomerManager = {
           ${formatLKR(c.totalSpent || 0)}
         </td>
         <td class="p-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="SMSManager.openCustomerBalanceSmsModal(${c.id})" class="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-600 text-white rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 cursor-pointer" title="Send Balance SMS">
+            <span>📲</span> <span>SMS</span>
+          </button>
           <button onclick="CustomerManager.openCustomerStatementModal(${c.id})" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition inline-flex items-center gap-1 shadow-sm cursor-pointer" title="ගනුදෙනු ඉතිහාසය හා ලෙජරය (All Transactions Ledger)">
             <span>📋</span> <span>ඉතිහාසය</span>
           </button>
@@ -8783,6 +9652,9 @@ const CustomerManager = {
         </td>
         <td class="p-3.5 text-right">
           <div class="flex items-center justify-end gap-1.5 flex-wrap">
+            <button onclick="SMSManager.openCustomerBalanceSmsModal(${c.id})" class="px-2.5 py-1.5 bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700 text-indigo-300 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer" title="Send Credit Balance SMS">
+              <span>📲</span> <span>SMS</span>
+            </button>
             <button onclick="CustomerManager.openAddDirectCreditModal(${c.id})" class="px-2.5 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-700 text-amber-300 rounded-xl text-xs font-bold transition flex items-center gap-1" title="Add Day Credit without POS bill">
               <span>➕</span> <span>ණය දැමීම</span>
             </button>
@@ -9165,9 +10037,17 @@ const CustomerManager = {
 
     // 4. Print Thermal Credit Payment Receipt
     await this.showCreditReceiptModal(paymentRecord);
+
+    // 5. Auto-trigger Credit Payment SMS if enabled
+    if (window.SMSManager) {
+      await SMSManager.notifyCreditPayment(paymentRecord);
+    }
   },
 
   async showCreditReceiptModal(record) {
+    if (window.SMSManager) {
+      SMSManager.currentReceiptContext = { type: 'credit_payment', record };
+    }
     const storeLogo = await getSetting('store_logo', null);
     const storeName = await getSetting('store_name', '');
     const storeNameSi = await getSetting('store_name_si', '');
@@ -9388,6 +10268,19 @@ const CustomerManager = {
     if (window.SoundManager) SoundManager.playSuccessChime();
 
     alert(`රු. ${formatLKR(amount)} ක ණය මුදල ${cust.name} ගිණුමට සාර්ථකව එකතු කරන ලදී!\nනව ණය ශේෂය: ${formatLKR(newBal)}`);
+
+    if (window.SMSManager) {
+      await SMSManager.notifyDirectCredit({
+        customerName: cust.name,
+        phone: cust.phone,
+        prevBalance: currentBal,
+        addedAmount: amount,
+        newBalance: newBal,
+        date,
+        refNo,
+        notes
+      });
+    }
   },
 
   // Open Full Customer Ledger / Statement
@@ -12533,6 +13426,9 @@ const SchoolCreditManager = {
               <button onclick="SchoolCreditManager.openSchoolMealCreditModal(${s.id})" class="px-2.5 py-1 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white rounded-lg text-[11px] font-black transition flex items-center gap-1 shadow-md shadow-amber-600/30" title="දෙමාපියන් එළවළු ණයට ගැනීම (School Meal Vegetable Credit)">
                 <span>🥕</span> <span>එළවළු ණය</span>
               </button>
+              <button onclick="SMSManager.openCustomerBalanceSmsModal(${s.id})" class="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-600 text-white rounded-lg text-[11px] font-bold transition flex items-center gap-1 shadow-sm cursor-pointer" title="Send Credit Balance SMS">
+                <span>📲</span> <span>SMS</span>
+              </button>
               <button onclick="CustomerManager.openCustomerStatementModal(${s.id})" class="px-2.5 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-[11px] font-bold transition flex items-center gap-1 shadow-sm" title="සම්පූර්ණ ගනුදෙනු ඉතිහාසය හා බිල්පත් ලෙජරය (Full History & Statement)">
                 <span>📋</span> <span>ඉතිහාසය</span>
               </button>
@@ -12848,6 +13744,19 @@ const SchoolCreditManager = {
     }
 
     alert(`පාසල් එළවළු ණය සටහන් කිරීම සාර්ථකයි!\n\n- පාසල: ${school.name}\n- බාරගත් දෙමාපියන්: ${parentName}\n- එළවළු: ${itemsDesc}\n- ණය මුදල: Rs. ${formatLKR(amount)}\n- සමස්ත හිඟ ශේෂය: Rs. ${formatLKR(newBal)}`);
+
+    if (window.SMSManager) {
+      await SMSManager.notifyDirectCredit({
+        customerName: school.name,
+        phone: parentPhone || school.phone,
+        prevBalance: currentBal,
+        addedAmount: amount,
+        newBalance: newBal,
+        date,
+        refNo,
+        itemsDescription: itemsDesc
+      });
+    }
   },
 
   async printSchoolMealSlip(creditRecord, remainingBal = 0, schoolObj = null) {
@@ -14700,6 +15609,7 @@ const BackupManager = {
 
   async loadSettingsForm() {
     const settings = await db.settings.toArray();
+    const settingMap = new Map(settings.map(s => [s.key, s.value]));
     settings.forEach(s => {
       const el = document.getElementById(`setting_${s.key}`);
       if (el) {
@@ -14710,6 +15620,25 @@ const BackupManager = {
         }
       }
     });
+
+    const defaults = {
+      sms_language: 'en',
+      sms_send_mode: 'bridge',
+      sms_dongle_type: 'auto',
+      sms_dongle_ip: '192.168.0.1',
+      sms_dongle_password: 'admin',
+      sms_bridge_url: 'http://localhost:8787'
+    };
+    Object.entries(defaults).forEach(([k, val]) => {
+      const el = document.getElementById(`setting_${k}`);
+      if (el && !settingMap.has(k)) {
+        el.value = val;
+      }
+    });
+    const smsAutoEl = document.getElementById('setting_sms_auto_credit');
+    if (smsAutoEl && !settingMap.has('sms_auto_credit')) {
+      smsAutoEl.checked = true;
+    }
   },
 
   // Load and apply store logo from Dexie DB / LocalStorage
@@ -14849,7 +15778,10 @@ const BackupManager = {
       'store_name', 'store_name_si', 'store_branch', 'store_address', 'store_phone',
       'store_email', 'store_vat_no', 'tax_rate', 'loyalty_earn_rate',
       'loyalty_redeem_value', 'thermal_width', 'receipt_footer',
-      'auto_print_receipt', 'beep_sound_enabled'
+      'auto_print_receipt', 'beep_sound_enabled',
+      'sms_business_name', 'sms_language', 'sms_auto_credit',
+      'sms_send_mode', 'sms_dongle_type', 'sms_dongle_ip',
+      'sms_dongle_password', 'sms_dongle_com_port', 'sms_bridge_url'
     ];
 
     for (const key of keys) {

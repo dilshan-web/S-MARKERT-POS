@@ -11,6 +11,7 @@ const BackupManager = {
 
   async loadSettingsForm() {
     const settings = await db.settings.toArray();
+    const settingMap = new Map(settings.map(s => [s.key, s.value]));
     settings.forEach(s => {
       const el = document.getElementById(`setting_${s.key}`);
       if (el) {
@@ -21,6 +22,25 @@ const BackupManager = {
         }
       }
     });
+
+    const defaults = {
+      sms_language: 'en',
+      sms_send_mode: 'bridge',
+      sms_dongle_type: 'auto',
+      sms_dongle_ip: '192.168.0.1',
+      sms_dongle_password: 'admin',
+      sms_bridge_url: 'http://localhost:8787'
+    };
+    Object.entries(defaults).forEach(([k, val]) => {
+      const el = document.getElementById(`setting_${k}`);
+      if (el && !settingMap.has(k)) {
+        el.value = val;
+      }
+    });
+    const smsAutoEl = document.getElementById('setting_sms_auto_credit');
+    if (smsAutoEl && !settingMap.has('sms_auto_credit')) {
+      smsAutoEl.checked = true;
+    }
   },
 
   // Load and apply store logo from Dexie DB / LocalStorage
@@ -160,7 +180,10 @@ const BackupManager = {
       'store_name', 'store_name_si', 'store_branch', 'store_address', 'store_phone',
       'store_email', 'store_vat_no', 'tax_rate', 'loyalty_earn_rate',
       'loyalty_redeem_value', 'thermal_width', 'receipt_footer',
-      'auto_print_receipt', 'beep_sound_enabled'
+      'auto_print_receipt', 'beep_sound_enabled',
+      'sms_business_name', 'sms_language', 'sms_auto_credit',
+      'sms_send_mode', 'sms_dongle_type', 'sms_dongle_ip',
+      'sms_dongle_password', 'sms_dongle_com_port', 'sms_bridge_url'
     ];
 
     for (const key of keys) {

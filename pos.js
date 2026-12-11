@@ -1583,6 +1583,7 @@ const POSManager = {
     }
 
     // 3. Customer Credit & Total Spent update
+    let customerPrevBalance = null;
     let customerNewBalance = null;
     if (this.selectedCustomer) {
       let cust = await db.customers.get(this.selectedCustomer.id);
@@ -1590,7 +1591,8 @@ const POSManager = {
         cust = await db.customers.get(Number(this.selectedCustomer.id));
       }
       if (cust) {
-        let updatedCredit = Number(cust.creditBalance || 0);
+        customerPrevBalance = Number(cust.creditBalance || 0);
+        let updatedCredit = customerPrevBalance;
         if (creditAmount > 0) {
           updatedCredit += creditAmount;
         }
@@ -1600,9 +1602,10 @@ const POSManager = {
           totalSpent: (cust.totalSpent || 0) + totals.grandTotal
         });
       } else {
-        customerNewBalance = Number(this.selectedCustomer.creditBalance || 0) + (creditAmount > 0 ? creditAmount : 0);
+        customerPrevBalance = Number(this.selectedCustomer.creditBalance || 0);
+        customerNewBalance = customerPrevBalance + (creditAmount > 0 ? creditAmount : 0);
       }
-      await db.sales.update(saleId, { customerNewBalance });
+      await db.sales.update(saleId, { customerPrevBalance, customerNewBalance });
     }
 
     // 4. Update Shift sales stats
@@ -1618,6 +1621,7 @@ const POSManager = {
     this.lastCompletedSale = {
       ...saleRecord,
       id: saleId,
+      customerPrevBalance,
       customerNewBalance,
       items: JSON.parse(JSON.stringify(this.cart))
     };
@@ -1638,6 +1642,11 @@ const POSManager = {
     }
 
     await this.showReceiptModal(this.lastCompletedSale);
+
+    // Auto-trigger Credit SMS when credit is added today & customer phone exists
+    if (window.SMSManager && creditAmount > 0 && this.lastCompletedSale.customerId) {
+      await SMSManager.notifyCreditSale(this.lastCompletedSale);
+    }
   },
 
   // Format and Display Thermal Receipt Modal with Store Logo Support
@@ -1919,6 +1928,9 @@ const POSManager = {
       storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl
     };
     this.currentReceiptSale = sale;
+    if (window.SMSManager) {
+      SMSManager.currentReceiptContext = { type: 'sale', sale };
+    }
 
     const htmlContent = this.buildThermalReceiptHtml(sale, this.currentReceiptSettings, barcodeDataUrl);
 
@@ -2138,6 +2150,9 @@ ${closeHtml}`);
             <button onclick="POSManager.reprintPastReceipt('${sale.id}')" class="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-sky-600/30">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
               <span>Reprint</span>
+            </button>
+            <button onclick="POSManager.sendPastInvoiceSms('${sale.id}')" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-indigo-600/30" title="Send Invoice via SMS">
+              <span>📲</span> <span>SMS</span>
             </button>
             <button onclick="POSManager.editInvoice('${sale.id}')" class="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs transition flex items-center gap-1 shadow-md shadow-amber-600/30" title="Edit bill / Load into Cart for re-billing">
               <span>✏️</span> <span>Edit</span>
@@ -2517,6 +2532,36 @@ ${closeHtml}`);
     };
 
     await this.showReceiptModal(fullSale);
+  },
+
+  async sendPastInvoiceSms(saleId) {
+    if (!window.SMSManager) return;
+    let sale = await db.sales.get(saleId);
+    if (!sale && !isNaN(Number(saleId))) sale = await db.sales.get(Number(saleId));
+    if (!sale) {
+      sale = (await db.sales.toArray()).find(s => s.id == saleId || s.invoiceNo === saleId);
+    }
+    if (!sale) return;
+
+    let items = await db.saleItems.where('saleId').equals(sale.id).toArray();
+    if (!items || items.length === 0) {
+      items = (await db.saleItems.toArray()).filter(it => it.saleId == sale.id || String(it.saleId) === String(sale.id) || (sale.invoiceNo && it.invoiceNo === sale.invoiceNo));
+    }
+    const fullSale = {
+      ...sale,
+      items: items.map(it => ({
+        name: it.productName,
+        sku: it.sku,
+        unit: it.unit || 'pcs',
+        costPrice: it.costPrice,
+        markedPrice: it.markedPrice || it.price,
+        price: it.price,
+        qty: it.qty,
+        total: it.total
+      }))
+    };
+
+    await SMSManager.openSaleInvoiceSmsModal(fullSale);
   }
 };
 

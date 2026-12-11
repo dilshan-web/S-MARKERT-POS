@@ -17,6 +17,7 @@ $jsFiles = @(
     'i18n.js',
     'audio.js',
     'scale.js',
+    'sms.js',
     'pos.js',
     'inventory.js',
     'grn.js',

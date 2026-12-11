@@ -66,6 +66,9 @@ const CustomerManager = {
           ${formatLKR(c.totalSpent || 0)}
         </td>
         <td class="p-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="SMSManager.openCustomerBalanceSmsModal(${c.id})" class="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-600 text-white rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 cursor-pointer" title="Send Balance SMS">
+            <span>📲</span> <span>SMS</span>
+          </button>
           <button onclick="CustomerManager.openCustomerStatementModal(${c.id})" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition inline-flex items-center gap-1 shadow-sm cursor-pointer" title="ගනුදෙනු ඉතිහාසය හා ලෙජරය (All Transactions Ledger)">
             <span>📋</span> <span>ඉතිහාසය</span>
           </button>
@@ -202,6 +205,9 @@ const CustomerManager = {
         </td>
         <td class="p-3.5 text-right">
           <div class="flex items-center justify-end gap-1.5 flex-wrap">
+            <button onclick="SMSManager.openCustomerBalanceSmsModal(${c.id})" class="px-2.5 py-1.5 bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700 text-indigo-300 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer" title="Send Credit Balance SMS">
+              <span>📲</span> <span>SMS</span>
+            </button>
             <button onclick="CustomerManager.openAddDirectCreditModal(${c.id})" class="px-2.5 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-700 text-amber-300 rounded-xl text-xs font-bold transition flex items-center gap-1" title="Add Day Credit without POS bill">
               <span>➕</span> <span>ණය දැමීම</span>
             </button>
@@ -584,9 +590,17 @@ const CustomerManager = {
 
     // 4. Print Thermal Credit Payment Receipt
     await this.showCreditReceiptModal(paymentRecord);
+
+    // 5. Auto-trigger Credit Payment SMS if enabled
+    if (window.SMSManager) {
+      await SMSManager.notifyCreditPayment(paymentRecord);
+    }
   },
 
   async showCreditReceiptModal(record) {
+    if (window.SMSManager) {
+      SMSManager.currentReceiptContext = { type: 'credit_payment', record };
+    }
     const storeLogo = await getSetting('store_logo', null);
     const storeName = await getSetting('store_name', '');
     const storeNameSi = await getSetting('store_name_si', '');
@@ -807,6 +821,19 @@ const CustomerManager = {
     if (window.SoundManager) SoundManager.playSuccessChime();
 
     alert(`රු. ${formatLKR(amount)} ක ණය මුදල ${cust.name} ගිණුමට සාර්ථකව එකතු කරන ලදී!\nනව ණය ශේෂය: ${formatLKR(newBal)}`);
+
+    if (window.SMSManager) {
+      await SMSManager.notifyDirectCredit({
+        customerName: cust.name,
+        phone: cust.phone,
+        prevBalance: currentBal,
+        addedAmount: amount,
+        newBalance: newBal,
+        date,
+        refNo,
+        notes
+      });
+    }
   },
 
   // Open Full Customer Ledger / Statement
