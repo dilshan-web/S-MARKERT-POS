@@ -10,6 +10,9 @@ const BackupManager = {
   },
 
   async loadSettingsForm() {
+    if (window.SMSManager && typeof window.SMSManager.ensureTraccarMigration === 'function') {
+      await window.SMSManager.ensureTraccarMigration();
+    }
     const settings = await db.settings.toArray();
     const settingMap = new Map(settings.map(s => [s.key, s.value]));
     settings.forEach(s => {
@@ -25,7 +28,9 @@ const BackupManager = {
 
     const defaults = {
       sms_language: 'en',
-      sms_send_mode: 'bridge',
+      sms_send_mode: 'traccar',
+      sms_traccar_url: (window.SMSManager && window.SMSManager.DEFAULT_TRACCAR_URL) || 'https://www.traccar.org/sms/',
+      sms_traccar_token: (window.SMSManager && window.SMSManager.DEFAULT_TRACCAR_TOKEN) || 'ceXQp2sJSd6QPcwcxE8DN3:APA91bEsTq_fi-BlWAnWGcH3avtZgY7hs8YRbUkDcAr6BGdjB8mGpAY0UHOHRWn_IYtIEvHr_v8gQhqTHgZcZeKFZ0U-R8jH8iTbKTU2b4p_5n-oWPYbBP8',
       sms_dongle_type: 'auto',
       sms_dongle_ip: '192.168.0.1',
       sms_dongle_password: 'admin',
@@ -182,7 +187,8 @@ const BackupManager = {
       'loyalty_redeem_value', 'thermal_width', 'receipt_footer',
       'auto_print_receipt', 'beep_sound_enabled',
       'sms_business_name', 'sms_language', 'sms_auto_credit',
-      'sms_send_mode', 'sms_dongle_type', 'sms_dongle_ip',
+      'sms_send_mode', 'sms_traccar_url', 'sms_traccar_token',
+      'sms_dongle_type', 'sms_dongle_ip',
       'sms_dongle_password', 'sms_dongle_com_port', 'sms_bridge_url'
     ];
 

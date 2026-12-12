@@ -5,6 +5,40 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+
+function Send-ViaTraccarGateway {
+    param(
+        [string]$Url,
+        [string]$Token,
+        [string]$Phone,
+        [string]$Message
+    )
+    if (-not $Url) { $Url = "https://www.traccar.org/sms/" }
+    if (-not $Token) { throw "Traccar Cloud Token is required" }
+    if (-not $Phone -or -not $Message) { throw "Phone and message are required" }
+
+    $bodyJson = (@{ to = $Phone; message = $Message } | ConvertTo-Json -Compress)
+    $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
+    $headers = @{ "Authorization" = $Token }
+
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 15 -UseBasicParsing
+        return @{ ok = $true; provider = "traccar"; detail = "Sent via Traccar SMS Gateway ($Url)" }
+    } catch {
+        $errMsg = $_.Exception.Message
+        if ($_.Exception.Response) {
+            try {
+                $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $errBody = $sr.ReadToEnd()
+                if ($errBody) { $errMsg = "$errMsg - $errBody" }
+            } catch {}
+        }
+        throw "Traccar SMS Gateway error: $errMsg"
+    }
+}
 
 function Write-JsonResponse {
     param(
@@ -384,7 +418,7 @@ try {
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "  LankaPOS Dialog Dongle SMS Bridge is RUNNING!" -ForegroundColor Green
 Write-Host "  Bridge URL: $prefix" -ForegroundColor Yellow
-Write-Host "  Supports: Dialog HiLink (192.168.8.1), ZTE (192.168.0.1), COM Port" -ForegroundColor Gray
+Write-Host "  Supports: Traccar Phone Gateway (Cloud), Dialog HiLink, ZTE, COM Port" -ForegroundColor Gray
 Write-Host "  Keep this window open while using GitHub Pages POS." -ForegroundColor Gray
 Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -407,6 +441,19 @@ try {
                 $cport = $req.QueryString["comPort"]
                 $status = Test-DongleStatus -DongleType $dtype -Ip $ip -ComPort $cport
                 Write-JsonResponse -Response $res -StatusCode 200 -Data $status
+            } elseif ($req.Url.LocalPath -eq "/api/traccar-sms" -and $req.HttpMethod -eq "POST") {
+                $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+                $rawBody = $reader.ReadToEnd()
+                $payload = $rawBody | ConvertFrom-Json
+
+                $phone = [string]$payload.phone
+                $message = [string]$payload.message
+                $traccarUrl = if ($payload.url) { [string]$payload.url } else { "https://www.traccar.org/sms/" }
+                $traccarToken = [string]$payload.token
+
+                $result = Send-ViaTraccarGateway -Url $traccarUrl -Token $traccarToken -Phone $phone -Message $message
+                Write-Host "[Traccar SMS OK] -> $phone" -ForegroundColor Green
+                Write-JsonResponse -Response $res -StatusCode 200 -Data $result
             } elseif ($req.Url.LocalPath -eq "/api/send-sms" -and $req.HttpMethod -eq "POST") {
                 $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
                 $rawBody = $reader.ReadToEnd()

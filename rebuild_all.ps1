@@ -587,6 +587,7 @@ $modularScripts = @'
   <script src="./auth.js"></script>
   <script src="./i18n.js"></script>
   <script src="./audio.js"></script>
+  <script src="./sms.js"></script>
   <script src="./pos.js"></script>
   <script src="./inventory.js"></script>
   <script src="./grn.js"></script>
@@ -796,6 +797,7 @@ $jsFiles = @(
     'i18n.js',
     'audio.js',
     'scale.js',
+    'sms.js',
     'pos.js',
     'inventory.js',
     'grn.js',

@@ -3317,35 +3317,47 @@ html.light ::-webkit-scrollbar-thumb:hover {
               </label>
             </div>
 
-            <!-- SMS Notification Settings (Dialog USB Dongle / Web Serial / Phone Link) -->
+            <!-- SMS Notification Settings (Traccar Phone Gateway / USB Dongle / Web Serial / Phone Link) -->
             <div class="pt-4 border-t border-slate-800 space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h4 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><span>📲</span> <span>SMS Notification Settings — Dialog Dongle / Phone (පාරිභෝගික SMS සැකසුම්)</span></h4>
-                  <p class="text-[11px] text-slate-400">Works with Dialog USB Dongle (via <code class="text-sky-400">start_sms_bridge.bat</code> on laptop even when hosted on GitHub Pages) or Phone SMS.</p>
+                  <h4 class="text-sm font-bold text-slate-100 flex items-center gap-1.5"><span>📲</span> <span>SMS Notification Settings — Traccar Phone Gateway / Dongle (පාරිභෝගික SMS සැකසුම්)</span></h4>
+                  <p class="text-[11px] text-slate-400">Send SMS directly via your Android phone using the <strong class="text-emerald-400">Traccar SMS Gateway</strong> app (Cloud Token) or fallback to Dongle / Phone Link.</p>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
+                  <button type="button" onclick="SMSManager.testTraccarGateway()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold transition cursor-pointer">
+                    📲 Test Traccar SMS
+                  </button>
                   <button type="button" onclick="SMSManager.testDongleBridge()" class="px-3 py-1.5 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-[11px] font-bold transition cursor-pointer">
-                    🔍 Test Dialog Dongle
+                    🔍 Test Dongle Bridge
                   </button>
                   <button type="button" onclick="SMSManager.connectWebSerialDongle(true)" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 rounded-lg text-[11px] font-bold transition cursor-pointer">
                     🔌 Connect COM Port
                   </button>
                 </div>
               </div>
-              <div id="smsDongleStatusText" class="text-[11px] text-slate-400">Status: Ready (Run start_sms_bridge.bat for Dialog 4G Dongle on GitHub Pages)</div>
+              <div id="smsDongleStatusText" class="text-[11px] text-emerald-400">Status: Traccar Phone SMS Gateway Ready (Click "Test Traccar SMS" to verify)</div>
 
               <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                 <div>
                   <label class="block text-slate-400 mb-1">SMS Sending Method (යවන ක්‍රමය)</label>
                   <select id="setting_sms_send_mode" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100">
+                    <option value="traccar">Traccar SMS Gateway (Phone Cloud Token - Recommended)</option>
                     <option value="bridge">Dialog Dongle (Local Bridge - localhost:8787)</option>
                     <option value="webserial">USB COM Port Dongle (Direct Web Serial)</option>
                     <option value="phonelink">Phone / Windows Phone Link (sms: app)</option>
                   </select>
                 </div>
                 <div>
-                  <label class="block text-slate-400 mb-1">Dongle Type (Dongle වර්ගය)</label>
+                  <label class="block text-slate-400 mb-1">Traccar Gateway URL (Cloud / Local IP)</label>
+                  <input id="setting_sms_traccar_url" type="text" value="https://www.traccar.org/sms/" placeholder="https://www.traccar.org/sms/" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-[11px]" />
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-1">Traccar Cloud Token (දුරකථන App Token)</label>
+                  <input id="setting_sms_traccar_token" type="text" value="ceXQp2sJSd6QPcwcxE8DN3:APA91bEsTq_fi-BlWAnWGcH3avtZgY7hs8YRbUkDcAr6BGdjB8mGpAY0UHOHRWn_IYtIEvHr_v8gQhqTHgZcZeKFZ0U-R8jH8iTbKTU2b4p_5n-oWPYbBP8" placeholder="Paste Traccar Cloud Token" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-emerald-300 font-mono text-[11px]" />
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-1">Dongle Type (Dongle වර්ගය - Fallback)</label>
                   <select id="setting_sms_dongle_type" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100">
                     <option value="auto">Auto Detect (MF832 / HiLink / COM)</option>
                     <option value="zte">JioDongle / MF832 / ZTE (192.168.0.1)</option>
@@ -3354,7 +3366,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
                   </select>
                 </div>
                 <div>
-                  <label class="block text-slate-400 mb-1">Dongle IP / Password / COM</label>
+                  <label class="block text-slate-400 mb-1">Dongle IP / Password / COM (Optional)</label>
                   <div class="grid grid-cols-3 gap-1.5">
                     <input id="setting_sms_dongle_ip" type="text" placeholder="192.168.0.1" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-[11px]" title="Dongle Gateway IP (e.g. 192.168.0.1 or 192.168.8.1)" />
                     <input id="setting_sms_dongle_password" type="password" placeholder="admin" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-[11px]" title="Dongle Admin Password (default: admin)" />
@@ -3372,7 +3384,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
                     <option value="si">Sinhala (සිංහල)</option>
                   </select>
                 </div>
-                <div class="flex items-end pb-2">
+                <div class="flex items-end pb-2 md:col-span-2">
                   <label class="flex items-center gap-2 cursor-pointer text-slate-300">
                     <input id="setting_sms_auto_credit" type="checkbox" checked class="rounded bg-slate-950 border-slate-700 text-sky-600 focus:ring-0" />
                     <span>Auto-send SMS on Credit / Payment (ණය ඇතුළත් කළ විට ස්වයංක්‍රීයව SMS)</span>
@@ -5584,7 +5596,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
 
       <div class="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
         <button type="button" onclick="SMSManager.sendFromModal()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 cursor-pointer">
-          <span>📲</span> <span>Send SMS (Dongle / Phone)</span>
+          <span>📲</span> <span>Send SMS (Traccar / Phone)</span>
         </button>
         <button type="button" onclick="SMSManager.copyFromModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold text-xs transition cursor-pointer">
           <span>📋</span> <span>Copy</span>

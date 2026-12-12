@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v3.9.3-sms-notifications';
+﻿const CACHE_NAME = 'lankapos-v3.9.5-traccar-sms';
 
 // Core essential static assets
 const CORE_ASSETS = [
@@ -77,10 +77,11 @@ self.addEventListener('fetch', (event) => {
 
   const requestUrl = new URL(event.request.url);
 
-  // Special handling for Firestore / Google APIs WebSocket or Realtime transport
+  // Do not intercept Firestore or local SMS Bridge requests
   if (requestUrl.hostname.includes('firestore.googleapis.com') ||
-      requestUrl.hostname.includes('firebaseio.com')) {
-    return; // Let browser/Firebase handle its own network & offline sync
+      requestUrl.hostname.includes('firebaseio.com') ||
+      requestUrl.port === '8787') {
+    return;
   }
 
   event.respondWith(

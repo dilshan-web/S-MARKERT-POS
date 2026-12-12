@@ -1,19 +1,22 @@
 /**
- * Offline, Dialog USB Dongle & Phone-Link SMS Manager (LankaPOS)
+ * Offline, Traccar Phone Gateway, Dialog USB Dongle & Phone-Link SMS Manager (LankaPOS)
  * - Generates formatted English & Sinhala SMS messages under the store's name
  * - Supports POS Invoices (Cash/Card/Split/Credit), Direct Day Credit, Credit Payments & Balance Reminders
  * - Sending Modes:
- *   1. 'bridge'    : Dialog USB Dongle via Local Bridge (http://localhost:8787) — works even from GitHub Pages (https://)
- *                    Supports Dialog HiLink (192.168.8.1), ZTE (192.168.0.1), and COM Port GSM modems
- *   2. 'webserial' : Direct USB COM Port GSM Dongle via Browser Web Serial API (GitHub Pages / localhost, no bridge needed)
- *   3. 'phonelink' : Device / Windows Phone Link SMS app via sms: URI
+ *   1. 'traccar'   : Traccar SMS Gateway Android App (Cloud Token via https://www.traccar.org/sms/ or Local IP)
+ *   2. 'bridge'    : Dialog USB Dongle via Local Bridge (http://localhost:8787) — works even from GitHub Pages (https://)
+ *   3. 'webserial' : Direct USB COM Port GSM Dongle via Browser Web Serial API (GitHub Pages / localhost, no bridge needed)
+ *   4. 'phonelink' : Device / Windows Phone Link SMS app via sms: URI
  */
 
 const SMSManager = {
+  DEFAULT_TRACCAR_URL: 'https://www.traccar.org/sms/',
+  DEFAULT_TRACCAR_TOKEN: 'ceXQp2sJSd6QPcwcxE8DN3:APA91bEsTq_fi-BlWAnWGcH3avtZgY7hs8YRbUkDcAr6BGdjB8mGpAY0UHOHRWn_IYtIEvHr_v8gQhqTHgZcZeKFZ0U-R8jH8iTbKTU2b4p_5n-oWPYbBP8',
   currentReceiptContext: null, // { type: 'sale', sale } or { type: 'credit_payment', record }
   _modalState: null,
   serialPort: null,
   serialConnected: false,
+  _traccarMigrated: false,
 
   normalizePhone(phone) {
     if (!phone) return '';
@@ -45,14 +48,41 @@ const SMSManager = {
     return 'Rs. ' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   },
 
+  async ensureTraccarMigration() {
+    if (this._traccarMigrated) return;
+    this._traccarMigrated = true;
+    try {
+      const flag = localStorage.getItem('lankapos_sms_traccar_v1');
+      if (flag === '1') return;
+
+      const existingToken = (await getSetting('sms_traccar_token', '')) || '';
+      const existingUrl = (await getSetting('sms_traccar_url', '')) || '';
+      const existingMode = (await getSetting('sms_send_mode', '')) || '';
+
+      if (!existingToken) {
+        await setSetting('sms_traccar_token', this.DEFAULT_TRACCAR_TOKEN);
+      }
+      if (!existingUrl) {
+        await setSetting('sms_traccar_url', this.DEFAULT_TRACCAR_URL);
+      }
+      if (!existingMode || existingMode === 'bridge' || existingMode === 'webserial') {
+        await setSetting('sms_send_mode', 'traccar');
+      }
+      localStorage.setItem('lankapos_sms_traccar_v1', '1');
+    } catch (e) {}
+  },
+
   async getConfig() {
+    await this.ensureTraccarMigration();
     const storeName = (await getSetting('store_name', '')) || 'LANKA MEGA SUPERMARKET';
     const smsBizName = (await getSetting('sms_business_name', '')) || '';
     const storePhone = (await getSetting('store_phone', '')) || '';
     const smsLang = (await getSetting('sms_language', 'en')) || 'en';
     const autoCreditRaw = await getSetting('sms_auto_credit', true);
     const autoCredit = autoCreditRaw !== false && autoCreditRaw !== 'false';
-    const sendMode = (await getSetting('sms_send_mode', 'bridge')) || 'bridge';
+    const sendMode = (await getSetting('sms_send_mode', 'traccar')) || 'traccar';
+    const traccarUrl = (await getSetting('sms_traccar_url', this.DEFAULT_TRACCAR_URL)) || this.DEFAULT_TRACCAR_URL;
+    const traccarToken = (await getSetting('sms_traccar_token', this.DEFAULT_TRACCAR_TOKEN)) || this.DEFAULT_TRACCAR_TOKEN;
     const bridgeUrl = (await getSetting('sms_bridge_url', 'http://localhost:8787')) || 'http://localhost:8787';
     const dongleType = (await getSetting('sms_dongle_type', 'auto')) || 'auto';
     const dongleIp = (await getSetting('sms_dongle_ip', '192.168.0.1')) || '192.168.0.1';
@@ -65,6 +95,8 @@ const SMSManager = {
       lang: smsLang === 'si' ? 'si' : 'en',
       autoCredit,
       sendMode,
+      traccarUrl: traccarUrl.trim() || this.DEFAULT_TRACCAR_URL,
+      traccarToken: traccarToken.trim() || this.DEFAULT_TRACCAR_TOKEN,
       bridgeUrl: bridgeUrl.trim().replace(/\/+$/, '') || 'http://localhost:8787',
       dongleType,
       dongleIp: dongleIp.trim() || '192.168.0.1',
@@ -329,6 +361,159 @@ const SMSManager = {
   },
 
   // =========================================================
+  // TRANSPORT 0: Traccar SMS Gateway (Phone App Cloud Token / Local IP)
+  // =========================================================
+  async _postJsonWithTimeout(url, headers, bodyObj, timeoutMs = 12000) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyObj),
+        signal: controller ? controller.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async sendViaTraccar(phone, message, cfg) {
+    const normalized = this.normalizePhone(phone);
+    if (!normalized) throw new Error('Invalid phone number');
+
+    const gatewayUrl = (cfg.traccarUrl || this.DEFAULT_TRACCAR_URL).trim();
+    const token = (cfg.traccarToken || this.DEFAULT_TRACCAR_TOKEN).trim();
+    if (!gatewayUrl) throw new Error('Traccar Gateway URL is missing');
+    if (!token) throw new Error('Traccar Cloud Token is missing');
+
+    // 1. If running on local LankaPOS server (start_pos.bat), try same-origin /api/traccar-sms relay first (avoids CORS)
+    const isLocalHost = typeof window !== 'undefined' &&
+      window.location &&
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+    if (isLocalHost) {
+      try {
+        const relayRes = await this._postJsonWithTimeout(
+          '/api/traccar-sms',
+          { 'Content-Type': 'application/json' },
+          { phone: normalized, message, url: gatewayUrl, token },
+          15000
+        );
+        if (relayRes.status !== 404 && relayRes.status !== 405 && relayRes.status !== 501) {
+          const relayData = await relayRes.json().catch(() => ({}));
+          if (relayRes.ok && relayData.ok) {
+            return relayData;
+          }
+          throw new Error(relayData.error || `Traccar relay error (${relayRes.status})`);
+        }
+      } catch (err) {
+        if (err && err.name !== 'AbortError' && !/Failed to fetch|NetworkError|Load failed/i.test(String(err.message || ''))) {
+          throw err;
+        }
+      }
+    }
+
+    // 2. Try direct browser POST to Traccar Cloud / Local Phone Gateway
+    let directError = null;
+    try {
+      const res = await this._postJsonWithTimeout(
+        gatewayUrl,
+        {
+          'Content-Type': 'application/json',
+          'Authorization': token
+        },
+        {
+          to: normalized,
+          message
+        },
+        15000
+      );
+
+      if (res.ok) {
+        return { ok: true, provider: 'traccar-direct' };
+      }
+
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Traccar Gateway error (${res.status})${errBody ? ': ' + errBody.slice(0, 140) : ''}`);
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      const isNetworkOrCors = (err && err.name === 'TypeError') || /Failed to fetch|NetworkError|Load failed|CORS/i.test(msg);
+      if (!isNetworkOrCors) {
+        throw err;
+      }
+      directError = msg;
+    }
+
+    // 3. Fallback to Local SMS Bridge (http://localhost:8787/api/traccar-sms) if running (e.g. GitHub Pages + start_sms_bridge.bat)
+    try {
+      const bridgeRes = await this._postJsonWithTimeout(
+        `${cfg.bridgeUrl}/api/traccar-sms`,
+        { 'Content-Type': 'application/json' },
+        { phone: normalized, message, url: gatewayUrl, token },
+        15000
+      );
+      const bridgeData = await bridgeRes.json().catch(() => ({}));
+      if (bridgeRes.ok && bridgeData.ok) {
+        return bridgeData;
+      }
+      throw new Error(bridgeData.error || `Traccar bridge error (${bridgeRes.status})`);
+    } catch (bridgeErr) {
+      const bMsg = String(bridgeErr && bridgeErr.message ? bridgeErr.message : bridgeErr);
+      if (!/Failed to fetch|NetworkError|Load failed/i.test(bMsg)) {
+        throw bridgeErr;
+      }
+      throw new Error(`Traccar request blocked by browser CORS or offline (${directError || bMsg}). Run start_pos.bat or start_sms_bridge.bat on laptop.`);
+    }
+  },
+
+  async testTraccarGateway() {
+    const statusEl = document.getElementById('smsDongleStatusText');
+    const cfg = await this.getConfig();
+    const urlInput = document.getElementById('setting_sms_traccar_url')?.value.trim() || cfg.traccarUrl;
+    const tokenInput = document.getElementById('setting_sms_traccar_token')?.value.trim() || cfg.traccarToken;
+
+    const defaultPhone = document.getElementById('setting_store_phone')?.value.trim() || cfg.storePhone || '';
+    const testPhone = prompt('Test SMS යැවීමට දුරකථන අංකයක් ඇතුළත් කරන්න (Enter phone number for Traccar test SMS):', defaultPhone);
+    if (!testPhone || !testPhone.trim()) return false;
+
+    const normalized = this.normalizePhone(testPhone.trim());
+    if (!normalized) {
+      alert('වලංගු දුරකථන අංකයක් ඇතුළත් කරන්න (Invalid phone number).');
+      return false;
+    }
+
+    if (statusEl) {
+      statusEl.textContent = `Sending test SMS to ${normalized} via Traccar Gateway...`;
+      statusEl.className = 'text-xs font-semibold text-amber-400';
+    }
+
+    try {
+      const testMsg = `[${this.cleanText(cfg.businessName)}] Test SMS - Traccar Phone Gateway Connected!`;
+      await this.sendViaTraccar(normalized, testMsg, {
+        ...cfg,
+        traccarUrl: urlInput,
+        traccarToken: tokenInput
+      });
+      if (statusEl) {
+        statusEl.textContent = `✅ Traccar Test SMS sent to ${normalized}! Check your phone app / receiver.`;
+        statusEl.className = 'text-xs font-semibold text-emerald-400';
+      }
+      this.showToast(`✅ Traccar Test SMS sent to ${normalized}`);
+      return true;
+    } catch (err) {
+      const errMsg = err.message || String(err);
+      if (statusEl) {
+        statusEl.textContent = `❌ Traccar SMS Error: ${errMsg}`;
+        statusEl.className = 'text-xs font-semibold text-rose-400';
+      }
+      this.showToast(`❌ Traccar Test failed: ${errMsg}`, true);
+      return false;
+    }
+  },
+
+  // =========================================================
   // TRANSPORT 1: Local Dialog Dongle Bridge (http://localhost:8787)
   // =========================================================
   async sendViaBridge(phone, message, cfg) {
@@ -566,20 +751,39 @@ const SMSManager = {
       }
     }
 
-    // Default: 'bridge' (Dialog Dongle via Local Bridge on http://localhost:8787)
+    if (cfg.sendMode === 'bridge') {
+      try {
+        await this.sendViaBridge(normalized, message, cfg);
+        this.showToast(`✅ Dialog Dongle SMS sent to ${normalized}`);
+        return true;
+      } catch (err) {
+        const errText = err.message || 'Bridge unavailable';
+        if (interactive) {
+          const usePhone = confirm(`❌ Dialog Dongle SMS යැවීමට නොහැකි විය:\n${errText}\n\n(start_sms_bridge.bat run කර Dialog Dongle එක ගසා ඇත්දැයි බලන්න.)\n\nඒ වෙනුවට Phone/SMS app එකෙන් open කරන්නද?`);
+          if (usePhone) {
+            return this.launchSmsUri(normalized, message);
+          }
+        } else {
+          this.showToast(`⚠️ Dongle SMS not sent (${errText})`, true, { title, customerName, phone: normalized, lang: cfg.lang, message });
+        }
+        return false;
+      }
+    }
+
+    // Default: 'traccar' (Traccar SMS Gateway Android App via Cloud Token)
     try {
-      await this.sendViaBridge(normalized, message, cfg);
-      this.showToast(`✅ Dialog Dongle SMS sent to ${normalized}`);
+      await this.sendViaTraccar(normalized, message, cfg);
+      this.showToast(`✅ Phone SMS (Traccar) sent to ${normalized}`);
       return true;
     } catch (err) {
-      const errText = err.message || 'Bridge unavailable';
+      const errText = err.message || 'Traccar Gateway unavailable';
       if (interactive) {
-        const usePhone = confirm(`❌ Dialog Dongle SMS යැවීමට නොහැකි විය:\n${errText}\n\n(start_sms_bridge.bat run කර Dialog Dongle එක ගසා ඇත්දැයි බලන්න.)\n\nඒ වෙනුවට Phone/SMS app එකෙන් open කරන්නද?`);
+        const usePhone = confirm(`❌ Traccar Phone Gateway SMS යැවීමට නොහැකි විය:\n${errText}\n\n(Phone එකේ Traccar SMS Gateway app එක ON කර Internet ඇත්දැයි බලන්න. GitHub Pages මත නම් start_sms_bridge.bat හෝ start_pos.bat run කරන්න.)\n\nඒ වෙනුවට Phone/SMS app එකෙන් open කරන්නද?`);
         if (usePhone) {
           return this.launchSmsUri(normalized, message);
         }
       } else {
-        this.showToast(`⚠️ Dongle SMS not sent (${errText})`, true, { title, customerName, phone: normalized, lang: cfg.lang, message });
+        this.showToast(`⚠️ Traccar SMS not sent (${errText})`, true, { title, customerName, phone: normalized, lang: cfg.lang, message });
       }
       return false;
     }
