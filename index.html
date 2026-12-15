@@ -4950,8 +4950,22 @@ html.light ::-webkit-scrollbar-thumb:hover {
           <span class="text-slate-400">Phone:</span>
           <span id="creditPayCustPhone" class="font-mono text-sky-400">--</span>
         </div>
+        <div id="creditPayTodaySummaryBox" class="pt-1.5 mt-1 border-t border-slate-800/80 space-y-1 hidden">
+          <div class="flex justify-between items-center">
+            <span class="text-slate-400">පරණ ණය ශේෂය (Prev. Credit):</span>
+            <span id="creditPayOldBalance" class="font-mono font-bold text-slate-200">Rs. 0.00</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-400">අද ගත් බඩු මුළු ගණන (Today Goods):</span>
+            <span id="creditPayTodayGoods" class="font-mono font-bold text-amber-300">Rs. 0.00</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-400">අද දැනට ගෙවූ මුදල (Paid Earlier):</span>
+            <span id="creditPayTodayPaid" class="font-mono font-bold text-emerald-400">Rs. 0.00</span>
+          </div>
+        </div>
         <div class="flex justify-between items-center pt-2 border-t border-slate-800/80">
-          <span class="text-slate-300 font-bold">Total Due (මුළු ණය):</span>
+          <span class="text-slate-300 font-bold">Total Due Now (දැනට මුළු ණය):</span>
           <span id="creditPayOutstanding" class="text-base font-black font-mono text-rose-400">Rs. 0.00</span>
         </div>
       </div>
@@ -4960,7 +4974,19 @@ html.light ::-webkit-scrollbar-thumb:hover {
         <div>
           <label class="block text-slate-300 font-semibold mb-1">Payment Amount (ගෙවන මුදල LKR) *</label>
           <input id="creditPayAmountInput" type="number" step="0.01" min="0.01" required placeholder="0.00"
+                 oninput="CustomerManager.updateCreditCollectPreview()"
                  class="w-full p-3 bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl text-slate-100 font-mono text-base font-black focus:outline-none transition" />
+        </div>
+
+        <div id="creditPayLivePreviewBox" class="p-3 bg-slate-950/80 border border-emerald-900/50 rounded-xl space-y-1 text-[11px] font-mono">
+          <div id="creditPayTodayRemRow" class="flex justify-between items-center hidden">
+            <span class="text-slate-400 font-sans">අද ඉතිරි ණය (Today Remaining):</span>
+            <span id="creditPayPreviewTodayRem" class="font-bold text-amber-300">Rs. 0.00</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-300 font-sans font-bold">නව මුළු ණය ශේෂය (New Full Total):</span>
+            <span id="creditPayPreviewFullTotal" class="font-black text-rose-400 text-sm">Rs. 0.00</span>
+          </div>
         </div>
 
         <div>

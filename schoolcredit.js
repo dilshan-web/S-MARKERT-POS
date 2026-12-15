@@ -510,6 +510,7 @@ const SchoolCreditManager = {
 
     if (window.SMSManager) {
       await SMSManager.notifyDirectCredit({
+        customerId: school.id,
         customerName: school.name,
         phone: parentPhone || school.phone,
         prevBalance: currentBal,

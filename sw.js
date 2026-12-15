@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v3.9.5-traccar-sms';
+﻿const CACHE_NAME = 'lankapos-v3.9.6-daily-credit-sms';
 
 // Core essential static assets
 const CORE_ASSETS = [

@@ -1420,9 +1420,22 @@ const POSManager = {
           payBtn.innerHTML = `⚠️ Attach Customer for Credit`;
         }
       } else {
+        const prevBal = Number(this.selectedCustomer.creditBalance || 0);
+        const fullTotal = prevBal + totals.grandTotal;
         if (splitNotice) {
           splitNotice.classList.remove('hidden');
-          splitNotice.innerHTML = `📋 Full amount (<strong>${formatLKR(totals.grandTotal)}</strong>) will be added to <strong>${this.selectedCustomer.name}</strong>'s credit account.`;
+          splitNotice.innerHTML = `
+            <div class="space-y-1">
+              <div class="font-bold text-amber-300">📋 Store Credit (ණයට විකිණීම) — ${this.selectedCustomer.name}</div>
+              <div class="grid grid-cols-2 gap-x-3 text-[11px] font-mono">
+                <span class="text-slate-300">අද බඩු මුළු ගණන:</span><span class="text-right font-bold text-slate-100">${formatLKR(totals.grandTotal)}</span>
+                <span class="text-slate-300">අද ගෙවූ මුදල:</span><span class="text-right font-bold text-emerald-400">${formatLKR(0)}</span>
+                <span class="text-slate-300">අද ඉතිරි ණය:</span><span class="text-right font-bold text-amber-300">${formatLKR(totals.grandTotal)}</span>
+                <span class="text-slate-300">පරණ ණය ශේෂය:</span><span class="text-right font-bold text-slate-200">${formatLKR(prevBal)}</span>
+                <span class="text-rose-300 font-bold border-t border-amber-800/60 pt-1 mt-0.5">මුළු ණය (Full Total):</span><span class="text-right font-black text-rose-400 border-t border-amber-800/60 pt-1 mt-0.5">${formatLKR(fullTotal)}</span>
+              </div>
+            </div>
+          `;
         }
         if (payBtn) {
           payBtn.disabled = false;
@@ -1453,12 +1466,25 @@ const POSManager = {
       // Partial / Split Payment: Cash paid < Grand Total
       const creditDue = Math.abs(diff);
       if (this.selectedCustomer) {
+        const prevBal = Number(this.selectedCustomer.creditBalance || 0);
+        const fullTotal = prevBal + creditDue;
         if (splitNotice) {
           splitNotice.classList.remove('hidden');
-          splitNotice.innerHTML = `⚡ <strong>Split Payment (මිශ්‍ර ගෙවීම):</strong><br/>💵 Cash Paid: <strong>${formatLKR(tender)}</strong> | 📋 Added to <strong>${this.selectedCustomer.name}</strong>'s Credit: <strong class="text-amber-300 font-mono">${formatLKR(creditDue)}</strong>`;
+          splitNotice.innerHTML = `
+            <div class="space-y-1">
+              <div class="font-bold text-amber-300">⚡ Split Payment (මිශ්‍ර ගෙවීම) — ${this.selectedCustomer.name}</div>
+              <div class="grid grid-cols-2 gap-x-3 text-[11px] font-mono">
+                <span class="text-slate-300">අද බඩු මුළු ගණන:</span><span class="text-right font-bold text-slate-100">${formatLKR(totals.grandTotal)}</span>
+                <span class="text-slate-300">අද ගෙවූ මුදල:</span><span class="text-right font-bold text-emerald-400">${formatLKR(tender)}</span>
+                <span class="text-slate-300">අද ඉතිරි ණය:</span><span class="text-right font-bold text-amber-300">${formatLKR(creditDue)}</span>
+                <span class="text-slate-300">පරණ ණය ශේෂය:</span><span class="text-right font-bold text-slate-200">${formatLKR(prevBal)}</span>
+                <span class="text-rose-300 font-bold border-t border-amber-800/60 pt-1 mt-0.5">මුළු ණය (Full Total):</span><span class="text-right font-black text-rose-400 border-t border-amber-800/60 pt-1 mt-0.5">${formatLKR(fullTotal)}</span>
+              </div>
+            </div>
+          `;
         }
         if (changeEl) {
-          changeEl.innerHTML = `<span class="text-xs text-slate-400">Credit Balance: </span><span class="text-amber-400 font-bold">${formatLKR(creditDue)}</span>`;
+          changeEl.innerHTML = `<span class="text-xs text-slate-400">Today Credit: </span><span class="text-amber-400 font-bold">${formatLKR(creditDue)}</span> <span class="text-xs text-slate-500 ml-1">(Full: ${formatLKR(fullTotal)})</span>`;
           changeEl.className = 'text-sm font-bold text-amber-400 font-mono';
         }
         if (payBtn) {
@@ -1707,6 +1733,12 @@ const POSManager = {
           ? Math.max(0, Number(sale.grandTotal || 0) - creditAmt)
           : Number(sale.tenderedAmount || 0));
 
+    const hasNewBal = sale.customerNewBalance !== undefined && sale.customerNewBalance !== null;
+    const addedCredit = creditAmt || (sale.paymentMethod === 'credit' ? Number(sale.grandTotal || 0) : 0);
+    const prevBal = (sale.customerPrevBalance !== undefined && sale.customerPrevBalance !== null)
+      ? Number(sale.customerPrevBalance)
+      : (hasNewBal ? Math.max(0, Number(sale.customerNewBalance) - addedCredit) : null);
+
     if (sale.paymentMethod === 'credit' || (creditAmt > 0 && actualCashPaid <= 0)) {
       // 1. FULL STORE CREDIT SALE
       paymentHtml = `
@@ -1715,16 +1747,22 @@ const POSManager = {
           <strong>CREDIT</strong>
         </div>
         <div style="display:flex; justify-content:space-between; font-weight: 600;">
-          <span>Cash Paid:</span>
+          <span>Paid Today:</span>
           <span>${formatLKR(0)}</span>
         </div>
         <div style="display:flex; justify-content:space-between; font-weight: 700;">
-          <span>Added to Credit:</span>
-          <span>${formatLKR(creditAmt || sale.grandTotal)}</span>
+          <span>Today Credit Added:</span>
+          <span>${formatLKR(addedCredit)}</span>
         </div>
-        ${sale.customerNewBalance !== undefined && sale.customerNewBalance !== null ? `
-          <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
-            <span>Customer Total Due:</span>
+        ${prevBal !== null ? `
+          <div style="display:flex; justify-content:space-between; font-weight: 600;">
+            <span>Prev. Credit Balance:</span>
+            <span>${formatLKR(prevBal)}</span>
+          </div>
+        ` : ''}
+        ${hasNewBal ? `
+          <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:800; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
+            <span>Full Total Balance Due:</span>
             <strong>${formatLKR(sale.customerNewBalance)}</strong>
           </div>
         ` : ''}
@@ -1737,16 +1775,22 @@ const POSManager = {
           <strong>SPLIT (Cash + Credit)</strong>
         </div>
         <div style="display:flex; justify-content:space-between; font-weight: 700;">
-          <span>Cash Paid:</span>
+          <span>Paid Today (Cash):</span>
           <span>${formatLKR(actualCashPaid)}</span>
         </div>
         <div style="display:flex; justify-content:space-between; font-weight: 700;">
-          <span>Added to Credit:</span>
+          <span>Today Remaining Credit:</span>
           <span>${formatLKR(creditAmt)}</span>
         </div>
-        ${sale.customerNewBalance !== undefined && sale.customerNewBalance !== null ? `
-          <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
-            <span>Customer Total Due:</span>
+        ${prevBal !== null ? `
+          <div style="display:flex; justify-content:space-between; font-weight: 600;">
+            <span>Prev. Credit Balance:</span>
+            <span>${formatLKR(prevBal)}</span>
+          </div>
+        ` : ''}
+        ${hasNewBal ? `
+          <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:800; border-top:1px dashed #000; padding-top:2px; margin-top:2px;">
+            <span>Full Total Balance Due:</span>
             <strong>${formatLKR(sale.customerNewBalance)}</strong>
           </div>
         ` : ''}

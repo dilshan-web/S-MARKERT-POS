@@ -112,8 +112,8 @@ const CustomerManager = {
     setElemText('creditTabActiveDebtors', `${activeDebtors.length} Customers`);
     setElemText('creditTabTotalHistoryCount', `${allPayments.length} Receipts`);
 
-    // 2. Render Active Debtors Table
-    this.renderCreditDebtorsTable(allCustomers);
+    // 2. Render Active Debtors Table (with today's activity summary)
+    await this.renderCreditDebtorsTable(allCustomers);
 
     // 3. Render Settlement History Table
     this.renderCreditHistoryTable(allPayments);
@@ -148,7 +148,7 @@ const CustomerManager = {
     }
   },
 
-  renderCreditDebtorsTable(customers) {
+  async renderCreditDebtorsTable(customers) {
     const tbody = document.getElementById('creditDebtorsTableBody');
     if (!tbody) return;
 
@@ -183,7 +183,30 @@ const CustomerManager = {
       return;
     }
 
-    tbody.innerHTML = filtered.map(c => `
+    // Build today's transaction summary per customer so full daily breakdown is visible in the table
+    const todaySummaryMap = new Map();
+    if (window.SMSManager && typeof SMSManager.getCustomerDailySummary === 'function') {
+      const todayStr = getLocalDateStr(new Date());
+      await Promise.all(filtered.map(async (c) => {
+        try {
+          const sum = await SMSManager.getCustomerDailySummary(c.id, todayStr, { custObj: c });
+          if (sum && (sum.todayGoodsTotal > 0 || sum.todayPaidTotal > 0)) {
+            todaySummaryMap.set(String(c.id), sum);
+          }
+        } catch (e) {}
+      }));
+    }
+
+    tbody.innerHTML = filtered.map(c => {
+      const sum = todaySummaryMap.get(String(c.id));
+      const todayBadgeHtml = sum ? `
+        <div class="mt-1 text-[10px] font-mono text-slate-400 leading-tight">
+          අද බඩු: <span class="text-amber-300 font-bold">${formatLKR(sum.todayGoodsTotal)}</span>
+          | ගෙවූ: <span class="text-emerald-400 font-bold">${formatLKR(sum.todayPaidTotal)}</span>
+          | පරණ: <span class="text-slate-300">${formatLKR(sum.oldBalanceBeforeToday)}</span>
+        </div>
+      ` : '';
+      return `
       <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
         <td class="p-3.5">
           <div class="font-extrabold text-slate-100 text-sm flex items-center gap-1.5">
@@ -194,6 +217,7 @@ const CustomerManager = {
         </td>
         <td class="p-3.5 text-right font-mono">
           <div class="text-base font-black text-rose-400">${formatLKR(c.creditBalance || 0)}</div>
+          ${todayBadgeHtml}
         </td>
         <td class="p-3.5 text-right font-mono text-slate-300 font-semibold">
           ${formatLKR(c.totalSpent || 0)}
@@ -222,7 +246,8 @@ const CustomerManager = {
           </div>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   },
 
   async renderCreditHistoryTable(paymentsList) {
@@ -512,9 +537,33 @@ const CustomerManager = {
 
     this.selectedCustomerIdForPayment = cust.id;
     document.getElementById('creditPayCustName').textContent = cust.name;
-    document.getElementById('creditPayCustPhone').textContent = cust.phone;
+    document.getElementById('creditPayCustPhone').textContent = cust.phone || 'No Phone';
     document.getElementById('creditPayOutstanding').textContent = formatLKR(cust.creditBalance || 0);
-    
+
+    let dailySummary = null;
+    if (window.SMSManager && typeof SMSManager.getCustomerDailySummary === 'function') {
+      dailySummary = await SMSManager.getCustomerDailySummary(cust.id, new Date(), { custObj: cust });
+    }
+    this._collectModalContext = {
+      currentBalance: Number(cust.creditBalance || 0),
+      dailySummary
+    };
+
+    const todayBox = document.getElementById('creditPayTodaySummaryBox');
+    if (todayBox) {
+      if (dailySummary && (dailySummary.todayGoodsTotal > 0 || dailySummary.todayPaidTotal > 0)) {
+        todayBox.classList.remove('hidden');
+        const oldEl = document.getElementById('creditPayOldBalance');
+        const goodsEl = document.getElementById('creditPayTodayGoods');
+        const paidEl = document.getElementById('creditPayTodayPaid');
+        if (oldEl) oldEl.textContent = formatLKR(dailySummary.oldBalanceBeforeToday);
+        if (goodsEl) goodsEl.textContent = formatLKR(dailySummary.todayGoodsTotal);
+        if (paidEl) paidEl.textContent = formatLKR(dailySummary.todayPaidTotal);
+      } else {
+        todayBox.classList.add('hidden');
+      }
+    }
+
     const amountInput = document.getElementById('creditPayAmountInput');
     if (amountInput) {
       amountInput.value = cust.creditBalance || 0;
@@ -522,11 +571,43 @@ const CustomerManager = {
     }
 
     document.getElementById('creditPayNotesInput').value = '';
+    this.updateCreditCollectPreview();
     document.getElementById('creditCollectModal').classList.remove('hidden');
-    
+
     if (amountInput) {
       amountInput.focus();
       amountInput.select();
+    }
+  },
+
+  updateCreditCollectPreview() {
+    const ctx = this._collectModalContext;
+    if (!ctx) return;
+    const payNow = parseFloat(document.getElementById('creditPayAmountInput')?.value) || 0;
+    const newFullTotal = Math.max(0, Math.round((ctx.currentBalance - payNow) * 100) / 100);
+
+    const fullEl = document.getElementById('creditPayPreviewFullTotal');
+    if (fullEl) {
+      fullEl.textContent = formatLKR(newFullTotal);
+      fullEl.className = newFullTotal > 0
+        ? 'font-black text-rose-400 text-sm'
+        : 'font-black text-emerald-400 text-sm';
+    }
+
+    const remRow = document.getElementById('creditPayTodayRemRow');
+    const remEl = document.getElementById('creditPayPreviewTodayRem');
+    if (remRow && remEl && ctx.dailySummary && ctx.dailySummary.todayGoodsTotal > 0) {
+      remRow.classList.remove('hidden');
+      const todayRemAfter = Math.round((ctx.dailySummary.todayGoodsTotal - (ctx.dailySummary.todayPaidTotal + payNow)) * 100) / 100;
+      if (todayRemAfter >= 0) {
+        remEl.textContent = formatLKR(todayRemAfter);
+        remEl.className = 'font-bold text-amber-300';
+      } else {
+        remEl.textContent = `Rs. 0.00 (පරණ ණයෙන් -${formatLKR(Math.abs(todayRemAfter))} අඩු වේ)`;
+        remEl.className = 'font-bold text-emerald-400';
+      }
+    } else if (remRow) {
+      remRow.classList.add('hidden');
     }
   },
 
@@ -609,6 +690,19 @@ const CustomerManager = {
     const storePhone = await getSetting('store_phone', '');
     const thermalWidth = await getSetting('thermal_width', '80mm');
 
+    let dailySummary = null;
+    if (window.SMSManager && typeof SMSManager.getCustomerDailySummary === 'function' && record.customerId) {
+      try {
+        dailySummary = await SMSManager.getCustomerDailySummary(record.customerId, record.date, {
+          asOfIso: record.date || null,
+          overrideCurrentBalance: record.remainingBalance
+        });
+      } catch (e) {}
+    }
+    const hasTodayGoods = Boolean(dailySummary && dailySummary.todayGoodsTotal > 0);
+    const paidThisTime = Number(record.amount || 0);
+    const showMultiPay = hasTodayGoods && Math.abs(dailySummary.todayPaidTotal - paidThisTime) > 0.01;
+
     const html = `
       <div class="text-center pb-2 border-b border-dashed border-slate-700 font-mono">
         ${storeLogo ? `<img src="${storeLogo}" class="max-h-12 mx-auto mb-1.5 object-contain" alt="Logo" />` : ''}
@@ -648,20 +742,56 @@ const CustomerManager = {
       </div>
 
       <div class="py-3 text-xs font-mono space-y-1.5 border-b border-dashed border-slate-700">
-        <div class="flex justify-between text-slate-600">
-          <span>Previous Balance:</span>
-          <span>${formatLKR(record.prevBalance)}</span>
-        </div>
-        <div class="flex justify-between text-sm font-black text-slate-900 py-1 bg-slate-100 px-1.5 rounded">
-          <span>AMOUNT PAID:</span>
-          <span>${formatLKR(record.amount)}</span>
-        </div>
-        <div class="flex justify-between pt-0.5">
-          <span class="uppercase">Payment Method:</span>
-          <strong class="uppercase">${record.paymentMethod}</strong>
-        </div>
+        ${hasTodayGoods ? `
+          <div class="flex justify-between text-slate-700 font-bold">
+            <span>Today Goods Total:</span>
+            <span>${formatLKR(dailySummary.todayGoodsTotal)}</span>
+          </div>
+          ${showMultiPay ? `
+            <div class="flex justify-between text-sm font-black text-slate-900 py-1 bg-slate-100 px-1.5 rounded">
+              <span>PAID NOW (${String(record.paymentMethod || 'cash').toUpperCase()}):</span>
+              <span>${formatLKR(paidThisTime)}</span>
+            </div>
+            <div class="flex justify-between text-slate-700 font-bold">
+              <span>Total Paid Today:</span>
+              <span>${formatLKR(dailySummary.todayPaidTotal)}</span>
+            </div>
+          ` : `
+            <div class="flex justify-between text-sm font-black text-slate-900 py-1 bg-slate-100 px-1.5 rounded">
+              <span>PAID TODAY (${String(record.paymentMethod || 'cash').toUpperCase()}):</span>
+              <span>${formatLKR(dailySummary.todayPaidTotal)}</span>
+            </div>
+          `}
+          <div class="flex justify-between text-slate-700 font-bold">
+            <span>Today Remaining Credit:</span>
+            <span>${formatLKR(Math.max(0, dailySummary.todayRemaining))}</span>
+          </div>
+          ${dailySummary.todayRemaining < 0 ? `
+            <div class="flex justify-between text-emerald-700 font-bold">
+              <span>Deducted from Old Credit:</span>
+              <span>-${formatLKR(Math.abs(dailySummary.todayRemaining))}</span>
+            </div>
+          ` : ''}
+          <div class="flex justify-between text-slate-600">
+            <span>Prev. Credit Balance:</span>
+            <span>${formatLKR(dailySummary.oldBalanceBeforeToday)}</span>
+          </div>
+        ` : `
+          <div class="flex justify-between text-slate-600">
+            <span>Previous Balance:</span>
+            <span>${formatLKR(record.prevBalance)}</span>
+          </div>
+          <div class="flex justify-between text-sm font-black text-slate-900 py-1 bg-slate-100 px-1.5 rounded">
+            <span>AMOUNT PAID:</span>
+            <span>${formatLKR(record.amount)}</span>
+          </div>
+          <div class="flex justify-between pt-0.5">
+            <span class="uppercase">Payment Method:</span>
+            <strong class="uppercase">${record.paymentMethod}</strong>
+          </div>
+        `}
         <div class="flex justify-between text-sm font-bold border-t border-slate-900 pt-1.5">
-          <span>REMAINING BALANCE:</span>
+          <span>FULL TOTAL BALANCE:</span>
           <span class="${record.remainingBalance > 0 ? 'text-rose-700 font-black' : 'text-emerald-700 font-black'}">
             ${formatLKR(record.remainingBalance)}
           </span>
@@ -824,6 +954,7 @@ const CustomerManager = {
 
     if (window.SMSManager) {
       await SMSManager.notifyDirectCredit({
+        customerId: cust.id,
         customerName: cust.name,
         phone: cust.phone,
         prevBalance: currentBal,

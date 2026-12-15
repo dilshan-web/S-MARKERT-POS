@@ -156,7 +156,159 @@ const SMSManager = {
     } catch (e) {}
   },
 
-  buildInvoiceSms(sale, cfg, langOverride = null) {
+  _toLocalDateStr(val) {
+    if (!val) {
+      return typeof getLocalDateStr === 'function' ? getLocalDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    }
+    const str = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    return typeof getLocalDateStr === 'function' ? getLocalDateStr(val) : str.slice(0, 10);
+  },
+
+  _round2(val) {
+    return Math.round((Number(val || 0) + Number.EPSILON) * 100) / 100;
+  },
+
+  /**
+   * Computes a customer's credit transaction summary for a given local date (defaults to today):
+   * - todayGoodsTotal: Total value of credit/split POS bills + manual credits on that date
+   * - todayPaidTotal: Total paid on that date (cash paid on split bills + credit settlement payments)
+   * - todayRemaining: todayGoodsTotal - todayPaidTotal (positive = unpaid added today, negative = paid toward old credit)
+   * - oldBalanceBeforeToday: Credit balance before that date's transactions
+   * - fullTotalBalance: Total cumulative credit balance including old balances (old + todayRemaining)
+   */
+  async getCustomerDailySummary(customerId, targetDateVal = null, opts = {}) {
+    const { custObj = null, asOfIso = null, overrideCurrentBalance = null } = opts || {};
+    const targetDate = this._toLocalDateStr(targetDateVal);
+    if (!customerId) {
+      const bal = Number(overrideCurrentBalance ?? custObj?.creditBalance ?? 0);
+      return {
+        date: targetDate,
+        todayGoodsTotal: 0,
+        todayPaidTotal: 0,
+        todayPosPaid: 0,
+        todayCreditPayments: 0,
+        todayCreditAdded: 0,
+        todayRemaining: 0,
+        oldBalanceBeforeToday: this._round2(bal),
+        fullTotalBalance: this._round2(bal),
+        billCount: 0,
+        paymentCount: 0
+      };
+    }
+
+    let cust = custObj;
+    if (!cust && window.db && db.customers) {
+      try {
+        cust = await db.customers.get(customerId);
+        if (!cust && !isNaN(Number(customerId))) cust = await db.customers.get(Number(customerId));
+      } catch (e) {}
+    }
+
+    const asOfMs = asOfIso ? new Date(asOfIso).getTime() : null;
+    const isBeforeAsOf = (tsVal) => {
+      if (!asOfMs || isNaN(asOfMs) || !tsVal) return true;
+      const ms = new Date(tsVal).getTime();
+      if (isNaN(ms)) return true;
+      return ms <= asOfMs;
+    };
+
+    let todaySalesTotal = 0;
+    let todayPosPaid = 0;
+    let todaySaleCreditAdded = 0;
+    let billCount = 0;
+
+    try {
+      if (window.db && db.sales) {
+        const allSales = await db.sales.toArray();
+        for (const s of allSales) {
+          if (String(s.customerId) !== String(customerId)) continue;
+          if (s.status && s.status !== 'completed') continue;
+          const sDate = this._toLocalDateStr(s.timestamp || s.date);
+          if (sDate !== targetDate) continue;
+          if (!isBeforeAsOf(s.timestamp || s.date)) continue;
+
+          const method = (s.paymentMethod || 'cash').toLowerCase();
+          const creditAmt = Number(s.creditAmount || 0);
+          const grandTotal = Number(s.grandTotal || 0);
+          const isCreditOrSplit = method === 'credit' || method === 'split' || creditAmt > 0;
+          if (!isCreditOrSplit) continue;
+
+          const paidOnBill = (s.paidCash !== undefined && s.paidCash !== null)
+            ? Number(s.paidCash)
+            : (method === 'credit' ? 0 : Math.max(0, grandTotal - creditAmt));
+          const addedOnBill = creditAmt > 0 ? creditAmt : (method === 'credit' ? grandTotal : 0);
+
+          todaySalesTotal += grandTotal;
+          todayPosPaid += paidOnBill;
+          todaySaleCreditAdded += addedOnBill;
+          billCount++;
+        }
+      }
+    } catch (e) {}
+
+    let todayManualTotal = 0;
+    try {
+      if (window.db && db.manualCredits) {
+        const allManual = await db.manualCredits.toArray();
+        for (const m of allManual) {
+          if (String(m.customerId) !== String(customerId)) continue;
+          const mDate = this._toLocalDateStr(m.date || m.timestamp);
+          if (mDate !== targetDate) continue;
+          if (!isBeforeAsOf(m.timestamp || m.date)) continue;
+          todayManualTotal += Number(m.amount || 0);
+          billCount++;
+        }
+      }
+    } catch (e) {}
+
+    let todayCreditPayments = 0;
+    let paymentCount = 0;
+    try {
+      if (window.db && db.creditPayments) {
+        const allPay = await db.creditPayments.toArray();
+        for (const p of allPay) {
+          if (String(p.customerId) !== String(customerId)) continue;
+          const pDate = this._toLocalDateStr(p.date);
+          if (pDate !== targetDate) continue;
+          if (!isBeforeAsOf(p.date)) continue;
+          todayCreditPayments += Number(p.amount || 0);
+          paymentCount++;
+        }
+      }
+    } catch (e) {}
+
+    const todayGoodsTotal = this._round2(todaySalesTotal + todayManualTotal);
+    const todayPaidTotal = this._round2(todayPosPaid + todayCreditPayments);
+    const todayCreditAdded = this._round2(todaySaleCreditAdded + todayManualTotal);
+    const todayRemaining = this._round2(todayGoodsTotal - todayPaidTotal);
+
+    const fullTotalBalance = this._round2(
+      overrideCurrentBalance !== null && overrideCurrentBalance !== undefined
+        ? overrideCurrentBalance
+        : Number(cust?.creditBalance || 0)
+    );
+    const oldBalanceBeforeToday = Math.max(
+      0,
+      this._round2(fullTotalBalance - todayCreditAdded + todayCreditPayments)
+    );
+
+    return {
+      date: targetDate,
+      todayGoodsTotal,
+      todayPaidTotal,
+      todayPosPaid: this._round2(todayPosPaid),
+      todayCreditPayments: this._round2(todayCreditPayments),
+      todayCreditAdded,
+      todayRemaining,
+      oldBalanceBeforeToday,
+      fullTotalBalance,
+      billCount,
+      paymentCount
+    };
+  },
+
+  buildInvoiceSms(sale, cfg, langOverride = null, dailySummary = null) {
     const lang = langOverride || cfg.lang || 'en';
     const biz = this.cleanText(cfg.businessName);
     const dateStr = sale.timestamp
@@ -173,20 +325,28 @@ const SMSManager = {
       return `${idx + 1}. ${name} (${qty}${unit ? ' ' + unit : ''}) = ${total}`;
     });
 
+    const billTotal = Number(sale.grandTotal || 0);
     const creditAmt = Number(sale.creditAmount || 0);
     const isCreditOrSplit = sale.paymentMethod === 'credit' || sale.paymentMethod === 'split' || creditAmt > 0;
     const paidCash = (sale.paidCash !== undefined && sale.paidCash !== null)
       ? Number(sale.paidCash)
       : (sale.paymentMethod === 'credit' ? 0
         : (sale.paymentMethod === 'split' && creditAmt > 0)
-          ? Math.max(0, Number(sale.grandTotal || 0) - creditAmt)
-          : Number(sale.tenderedAmount || sale.grandTotal || 0));
+          ? Math.max(0, billTotal - creditAmt)
+          : Number(sale.tenderedAmount || billTotal || 0));
 
+    const billCreditDue = creditAmt > 0 ? creditAmt : (sale.paymentMethod === 'credit' ? billTotal : 0);
     const hasNewBal = sale.customerNewBalance !== undefined && sale.customerNewBalance !== null;
     const newBal = hasNewBal ? Number(sale.customerNewBalance) : 0;
     const prevBal = (sale.customerPrevBalance !== undefined && sale.customerPrevBalance !== null)
       ? Number(sale.customerPrevBalance)
-      : Math.max(0, newBal - creditAmt);
+      : Math.max(0, newBal - billCreditDue);
+
+    const hasOtherTodayTx = Boolean(
+      dailySummary &&
+      sale.customerId &&
+      (dailySummary.billCount > 1 || dailySummary.paymentCount > 0 || Math.abs(dailySummary.todayGoodsTotal - billTotal) > 0.01)
+    );
 
     const lines = [];
     lines.push(`[${biz}]`);
@@ -202,27 +362,42 @@ const SMSManager = {
       if (Number(sale.totalDiscount || 0) > 0) {
         lines.push(`වට්ටම: -${this.formatAmount(sale.totalDiscount)}`);
       }
-      lines.push(`බිල් මුළු ගණන: ${this.formatAmount(sale.grandTotal)}`);
 
       if (isCreditOrSplit) {
-        if (paidCash > 0) {
-          lines.push(`අද ගෙවූ මුදල: ${this.formatAmount(paidCash)}`);
-        }
-        if (sale.customerId) {
-          lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(prevBal)}`);
-          lines.push(`අද ණයට එකතු: +${this.formatAmount(creditAmt || sale.grandTotal)}`);
-          lines.push(`අද මුළු ණය ශේෂය: ${this.formatAmount(newBal)}`);
+        if (hasOtherTodayTx) {
+          lines.push(`මෙම බිල් මුළු ගණන: ${this.formatAmount(billTotal)}`);
+          lines.push(`මෙම බිලට ගෙවූ මුදල: ${this.formatAmount(paidCash)}`);
+          lines.push(`මෙම බිලේ ඉතිරි ණය: ${this.formatAmount(billCreditDue)}`);
+          lines.push('--- අද දින මුළු එකතුව ---');
+          lines.push(`අද ගත් බඩු මුළු ගණන: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+          lines.push(`අද ගෙවූ මුළු මුදල: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+          if (dailySummary.todayRemaining >= 0) {
+            lines.push(`අද ඉතිරි ණය: ${this.formatAmount(dailySummary.todayRemaining)}`);
+          } else {
+            lines.push(`අද ඉතිරි ණය: ${this.formatAmount(0)}`);
+            lines.push(`පරණ ණයෙන් අඩු වූ මුදල: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+          }
+          lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+          lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(dailySummary.fullTotalBalance)}`);
         } else {
-          lines.push(`ණය මුදල: ${this.formatAmount(creditAmt || sale.grandTotal)}`);
+          lines.push('--------------------------------');
+          lines.push(`අද ගත් බඩු මුළු ගණන: ${this.formatAmount(billTotal)}`);
+          lines.push(`අද ගෙවූ මුදල: ${this.formatAmount(paidCash)}`);
+          lines.push(`අද ඉතිරි ණය: ${this.formatAmount(billCreditDue)}`);
+          if (sale.customerId) {
+            lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(prevBal)}`);
+            lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(newBal)}`);
+          }
         }
       } else {
+        lines.push(`බිල් මුළු ගණන: ${this.formatAmount(billTotal)}`);
         const payLabel = (sale.paymentMethod || 'cash').toUpperCase();
-        lines.push(`ගෙවූ මුදල (${payLabel}): ${this.formatAmount(sale.tenderedAmount || sale.grandTotal)}`);
+        lines.push(`ගෙවූ මුදල (${payLabel}): ${this.formatAmount(sale.tenderedAmount || billTotal)}`);
         if (sale.paymentMethod === 'cash' && Number(sale.changeAmount || 0) > 0) {
           lines.push(`ඉතිරි මුදල: ${this.formatAmount(sale.changeAmount)}`);
         }
         if (sale.customerId && newBal > 0) {
-          lines.push(`පවතින ණය ශේෂය: ${this.formatAmount(newBal)}`);
+          lines.push(`පවතින මුළු ණය ශේෂය: ${this.formatAmount(newBal)}`);
         }
       }
       lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි! නැවත එන්න.');
@@ -237,27 +412,42 @@ const SMSManager = {
       if (Number(sale.totalDiscount || 0) > 0) {
         lines.push(`Discount: -${this.formatAmount(sale.totalDiscount)}`);
       }
-      lines.push(`Grand Total: ${this.formatAmount(sale.grandTotal)}`);
 
       if (isCreditOrSplit) {
-        if (paidCash > 0) {
-          lines.push(`Cash Paid: ${this.formatAmount(paidCash)}`);
-        }
-        if (sale.customerId) {
-          lines.push(`Prev. Credit Balance: ${this.formatAmount(prevBal)}`);
-          lines.push(`Today Credit Added: +${this.formatAmount(creditAmt || sale.grandTotal)}`);
-          lines.push(`Today Total Balance: ${this.formatAmount(newBal)}`);
+        if (hasOtherTodayTx) {
+          lines.push(`This Bill Total: ${this.formatAmount(billTotal)}`);
+          lines.push(`Paid on Bill: ${this.formatAmount(paidCash)}`);
+          lines.push(`Bill Remaining Credit: ${this.formatAmount(billCreditDue)}`);
+          lines.push('--- Today Full Summary ---');
+          lines.push(`Today Goods Total: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+          lines.push(`Paid Today: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+          if (dailySummary.todayRemaining >= 0) {
+            lines.push(`Today Remaining Credit: ${this.formatAmount(dailySummary.todayRemaining)}`);
+          } else {
+            lines.push(`Today Remaining Credit: ${this.formatAmount(0)}`);
+            lines.push(`Deducted from Old Credit: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+          }
+          lines.push(`Prev. Credit Balance: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+          lines.push(`Full Total Credit Balance: ${this.formatAmount(dailySummary.fullTotalBalance)}`);
         } else {
-          lines.push(`Credit Amount: ${this.formatAmount(creditAmt || sale.grandTotal)}`);
+          lines.push('--------------------------------');
+          lines.push(`Today Goods Total: ${this.formatAmount(billTotal)}`);
+          lines.push(`Paid Today: ${this.formatAmount(paidCash)}`);
+          lines.push(`Today Remaining Credit: ${this.formatAmount(billCreditDue)}`);
+          if (sale.customerId) {
+            lines.push(`Prev. Credit Balance: ${this.formatAmount(prevBal)}`);
+            lines.push(`Full Total Credit Balance: ${this.formatAmount(newBal)}`);
+          }
         }
       } else {
+        lines.push(`Grand Total: ${this.formatAmount(billTotal)}`);
         const payLabel = (sale.paymentMethod || 'cash').toUpperCase();
-        lines.push(`Paid (${payLabel}): ${this.formatAmount(sale.tenderedAmount || sale.grandTotal)}`);
+        lines.push(`Paid (${payLabel}): ${this.formatAmount(sale.tenderedAmount || billTotal)}`);
         if (sale.paymentMethod === 'cash' && Number(sale.changeAmount || 0) > 0) {
           lines.push(`Change: ${this.formatAmount(sale.changeAmount)}`);
         }
         if (sale.customerId && newBal > 0) {
-          lines.push(`Credit Balance Due: ${this.formatAmount(newBal)}`);
+          lines.push(`Total Credit Balance Due: ${this.formatAmount(newBal)}`);
         }
       }
       lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you for shopping with us!');
@@ -266,7 +456,7 @@ const SMSManager = {
     return lines.join('\n');
   },
 
-  buildDirectCreditSms(data, cfg, langOverride = null) {
+  buildDirectCreditSms(data, cfg, langOverride = null, dailySummary = null) {
     const lang = langOverride || cfg.lang || 'en';
     const biz = this.cleanText(cfg.businessName);
     const custName = this.cleanText(data.customerName) || 'Customer';
@@ -274,6 +464,13 @@ const SMSManager = {
     const prevBal = Number(data.prevBalance || 0);
     const addedAmt = Number(data.addedAmount || 0);
     const newBal = Number(data.newBalance !== undefined ? data.newBalance : (prevBal + addedAmt));
+
+    const todayGoods = dailySummary ? dailySummary.todayGoodsTotal : addedAmt;
+    const todayPaid = dailySummary ? dailySummary.todayPaidTotal : 0;
+    const todayRem = dailySummary ? dailySummary.todayRemaining : addedAmt;
+    const oldBeforeToday = dailySummary ? dailySummary.oldBalanceBeforeToday : prevBal;
+    const fullTotal = dailySummary ? dailySummary.fullTotalBalance : newBal;
+
     const lines = [`[${biz}]`];
 
     if (lang === 'si') {
@@ -282,9 +479,16 @@ const SMSManager = {
       if (data.refNo) lines.push(`යොමු අංකය: ${data.refNo}`);
       lines.push(`නම: ${custName}`);
       if (data.itemsDescription) lines.push(`විස්තර: ${this.cleanText(data.itemsDescription)}`);
-      lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(prevBal)}`);
-      lines.push(`අද ණයට එකතු: +${this.formatAmount(addedAmt)}`);
-      lines.push(`අද මුළු ණය ශේෂය: ${this.formatAmount(newBal)}`);
+      lines.push(`අද ගත් බඩු/ණය මුළු ගණන: ${this.formatAmount(todayGoods)}`);
+      lines.push(`අද ගෙවූ මුදල: ${this.formatAmount(todayPaid)}`);
+      if (todayRem >= 0) {
+        lines.push(`අද ඉතිරි ණය: ${this.formatAmount(todayRem)}`);
+      } else {
+        lines.push(`අද ඉතිරි ණය: ${this.formatAmount(0)}`);
+        lines.push(`පරණ ණයෙන් අඩු වූ මුදල: -${this.formatAmount(Math.abs(todayRem))}`);
+      }
+      lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(oldBeforeToday)}`);
+      lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(fullTotal)}`);
       lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
     } else {
       lines.push('Credit Account Update');
@@ -292,15 +496,22 @@ const SMSManager = {
       if (data.refNo) lines.push(`Ref: ${data.refNo}`);
       lines.push(`Customer: ${custName}`);
       if (data.itemsDescription) lines.push(`Details: ${this.cleanText(data.itemsDescription)}`);
-      lines.push(`Prev. Credit Balance: ${this.formatAmount(prevBal)}`);
-      lines.push(`Today Credit Added: +${this.formatAmount(addedAmt)}`);
-      lines.push(`Today Total Balance: ${this.formatAmount(newBal)}`);
+      lines.push(`Today Goods/Credit Total: ${this.formatAmount(todayGoods)}`);
+      lines.push(`Paid Today: ${this.formatAmount(todayPaid)}`);
+      if (todayRem >= 0) {
+        lines.push(`Today Remaining Credit: ${this.formatAmount(todayRem)}`);
+      } else {
+        lines.push(`Today Remaining Credit: ${this.formatAmount(0)}`);
+        lines.push(`Deducted from Old Credit: -${this.formatAmount(Math.abs(todayRem))}`);
+      }
+      lines.push(`Prev. Credit Balance: ${this.formatAmount(oldBeforeToday)}`);
+      lines.push(`Full Total Credit Balance: ${this.formatAmount(fullTotal)}`);
       lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you!');
     }
     return lines.join('\n');
   },
 
-  buildCreditPaymentSms(record, cfg, langOverride = null) {
+  buildCreditPaymentSms(record, cfg, langOverride = null, dailySummary = null) {
     const lang = langOverride || cfg.lang || 'en';
     const biz = this.cleanText(cfg.businessName);
     const custName = this.cleanText(record.customerName) || 'Customer';
@@ -308,52 +519,118 @@ const SMSManager = {
       ? new Date(record.date).toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
       : new Date().toLocaleString();
     const method = (record.paymentMethod || 'cash').toUpperCase();
+    const paidThisTime = Number(record.amount || 0);
+    const fullTotal = Number(record.remainingBalance !== undefined ? record.remainingBalance : (dailySummary?.fullTotalBalance || 0));
+    const hasTodayGoods = Boolean(dailySummary && dailySummary.todayGoodsTotal > 0);
     const lines = [`[${biz}]`];
 
     if (lang === 'si') {
-      lines.push(`ණය ගෙවීම් රිසිට්පත: ${record.receiptNo || ''}`);
+      lines.push(hasTodayGoods ? `ණය ගනුදෙනු හා ගෙවීම් රිසිට්පත: ${record.receiptNo || ''}` : `ණය ගෙවීම් රිසිට්පත: ${record.receiptNo || ''}`);
       lines.push(`දිනය: ${dateStr}`);
       lines.push(`නම: ${custName}`);
-      lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(record.prevBalance)}`);
-      lines.push(`අද ගෙවූ මුදල (${method}): -${this.formatAmount(record.amount)}`);
-      lines.push(`අද ඉතිරි ණය ශේෂය: ${this.formatAmount(record.remainingBalance)}`);
+      if (hasTodayGoods) {
+        lines.push(`අද ගත් බඩු මුළු ගණන: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+        if (Math.abs(dailySummary.todayPaidTotal - paidThisTime) > 0.01) {
+          lines.push(`මෙවර ගෙවූ මුදල (${method}): ${this.formatAmount(paidThisTime)}`);
+          lines.push(`අද ගෙවූ මුළු මුදල: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        } else {
+          lines.push(`අද ගෙවූ මුදල (${method}): ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        }
+        if (dailySummary.todayRemaining >= 0) {
+          lines.push(`අද ඉතිරි ණය: ${this.formatAmount(dailySummary.todayRemaining)}`);
+        } else {
+          lines.push(`අද ඉතිරි ණය: ${this.formatAmount(0)}`);
+          lines.push(`පරණ ණයෙන් අඩු වූ මුදල: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+        }
+        lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+        lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(fullTotal)}`);
+      } else {
+        lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(record.prevBalance)}`);
+        lines.push(`අද ගෙවූ මුදල (${method}): -${this.formatAmount(paidThisTime)}`);
+        lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(fullTotal)}`);
+      }
       lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
     } else {
-      lines.push(`Credit Payment Receipt: ${record.receiptNo || ''}`);
+      lines.push(hasTodayGoods ? `Credit & Payment Receipt: ${record.receiptNo || ''}` : `Credit Payment Receipt: ${record.receiptNo || ''}`);
       lines.push(`Date: ${dateStr}`);
       lines.push(`Customer: ${custName}`);
-      lines.push(`Prev. Credit Balance: ${this.formatAmount(record.prevBalance)}`);
-      lines.push(`Paid Today (${method}): -${this.formatAmount(record.amount)}`);
-      lines.push(`Today Remaining Balance: ${this.formatAmount(record.remainingBalance)}`);
+      if (hasTodayGoods) {
+        lines.push(`Today Goods Total: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+        if (Math.abs(dailySummary.todayPaidTotal - paidThisTime) > 0.01) {
+          lines.push(`Paid Now (${method}): ${this.formatAmount(paidThisTime)}`);
+          lines.push(`Total Paid Today: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        } else {
+          lines.push(`Paid Today (${method}): ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        }
+        if (dailySummary.todayRemaining >= 0) {
+          lines.push(`Today Remaining Credit: ${this.formatAmount(dailySummary.todayRemaining)}`);
+        } else {
+          lines.push(`Today Remaining Credit: ${this.formatAmount(0)}`);
+          lines.push(`Deducted from Old Credit: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+        }
+        lines.push(`Prev. Credit Balance: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+        lines.push(`Full Total Credit Balance: ${this.formatAmount(fullTotal)}`);
+      } else {
+        lines.push(`Prev. Credit Balance: ${this.formatAmount(record.prevBalance)}`);
+        lines.push(`Paid Today (${method}): -${this.formatAmount(paidThisTime)}`);
+        lines.push(`Full Total Credit Balance: ${this.formatAmount(fullTotal)}`);
+      }
       lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you for your payment!');
     }
     return lines.join('\n');
   },
 
-  buildBalanceReminderSms(customer, cfg, langOverride = null) {
+  buildBalanceReminderSms(customer, cfg, langOverride = null, dailySummary = null) {
     const lang = langOverride || cfg.lang || 'en';
     const biz = this.cleanText(cfg.businessName);
     const custName = this.cleanText(customer.name) || 'Customer';
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = this._toLocalDateStr(new Date());
     const bal = Number(customer.creditBalance || 0);
+    const hasTodayActivity = Boolean(dailySummary && (dailySummary.todayGoodsTotal > 0 || dailySummary.todayPaidTotal > 0));
     const lines = [`[${biz}]`];
 
     if (lang === 'si') {
-      lines.push('ණය ශේෂ දැනුම්දීම');
+      lines.push(hasTodayActivity ? 'අද දින ණය ගනුදෙනු සාරාංශය' : 'ණය ශේෂ දැනුම්දීම');
       lines.push(`දිනය: ${dateStr}`);
       lines.push(`නම: ${custName}`);
-      lines.push(`දැනට පවතින මුළු ණය ශේෂය: ${this.formatAmount(bal)}`);
-      if (bal > 0) {
-        lines.push('කරුණාකර හැකි ඉක්මනින් පියවීමට කටයුතු කරන්න.');
+      if (hasTodayActivity) {
+        lines.push(`අද ගත් බඩු මුළු ගණන: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+        lines.push(`අද ගෙවූ මුදල: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        if (dailySummary.todayRemaining >= 0) {
+          lines.push(`අද ඉතිරි ණය: ${this.formatAmount(dailySummary.todayRemaining)}`);
+        } else {
+          lines.push(`අද ඉතිරි ණය: ${this.formatAmount(0)}`);
+          lines.push(`පරණ ණයෙන් අඩු වූ මුදල: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+        }
+        lines.push(`පරණ ණය ශේෂය: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+        lines.push(`මුළු හිඟ ණය (Full Total): ${this.formatAmount(dailySummary.fullTotalBalance)}`);
+      } else {
+        lines.push(`දැනට පවතින මුළු ණය ශේෂය: ${this.formatAmount(bal)}`);
+        if (bal > 0) {
+          lines.push('කරුණාකර හැකි ඉක්මනින් පියවීමට කටයුතු කරන්න.');
+        }
       }
       lines.push(cfg.storePhone ? `ස්තූතියි! Tel: ${cfg.storePhone}` : 'ස්තූතියි!');
     } else {
-      lines.push('Credit Balance Reminder');
+      lines.push(hasTodayActivity ? 'Today Credit Transaction Summary' : 'Credit Balance Reminder');
       lines.push(`Date: ${dateStr}`);
       lines.push(`Customer: ${custName}`);
-      lines.push(`Outstanding Credit Balance: ${this.formatAmount(bal)}`);
-      if (bal > 0) {
-        lines.push('Kindly settle at your earliest convenience.');
+      if (hasTodayActivity) {
+        lines.push(`Today Goods Total: ${this.formatAmount(dailySummary.todayGoodsTotal)}`);
+        lines.push(`Paid Today: ${this.formatAmount(dailySummary.todayPaidTotal)}`);
+        if (dailySummary.todayRemaining >= 0) {
+          lines.push(`Today Remaining Credit: ${this.formatAmount(dailySummary.todayRemaining)}`);
+        } else {
+          lines.push(`Today Remaining Credit: ${this.formatAmount(0)}`);
+          lines.push(`Deducted from Old Credit: -${this.formatAmount(Math.abs(dailySummary.todayRemaining))}`);
+        }
+        lines.push(`Prev. Credit Balance: ${this.formatAmount(dailySummary.oldBalanceBeforeToday)}`);
+        lines.push(`Full Total Credit Balance: ${this.formatAmount(dailySummary.fullTotalBalance)}`);
+      } else {
+        lines.push(`Outstanding Credit Balance: ${this.formatAmount(bal)}`);
+        if (bal > 0) {
+          lines.push('Kindly settle at your earliest convenience.');
+        }
       }
       lines.push(cfg.storePhone ? `Thank you! Tel: ${cfg.storePhone}` : 'Thank you!');
     }
@@ -807,7 +1084,13 @@ const SMSManager = {
     }
 
     if (!this.normalizePhone(phone)) return;
-    const msg = this.buildInvoiceSms(sale, cfg);
+    const dailySummary = sale.customerId
+      ? await this.getCustomerDailySummary(sale.customerId, sale.timestamp || sale.date, {
+          asOfIso: sale.timestamp || null,
+          overrideCurrentBalance: sale.customerNewBalance
+        })
+      : null;
+    const msg = this.buildInvoiceSms(sale, cfg, null, dailySummary);
     setTimeout(() => {
       this.dispatchSms(phone, msg, {
         interactive: false,
@@ -823,7 +1106,12 @@ const SMSManager = {
     if (!cfg.autoCredit) return;
     if (!this.normalizePhone(data.phone)) return;
 
-    const msg = this.buildDirectCreditSms(data, cfg);
+    const dailySummary = data.customerId
+      ? await this.getCustomerDailySummary(data.customerId, data.date, {
+          overrideCurrentBalance: data.newBalance
+        })
+      : null;
+    const msg = this.buildDirectCreditSms(data, cfg, null, dailySummary);
     setTimeout(() => {
       this.dispatchSms(data.phone, msg, {
         interactive: false,
@@ -839,7 +1127,13 @@ const SMSManager = {
     if (!cfg.autoCredit) return;
     if (!this.normalizePhone(paymentRecord.customerPhone)) return;
 
-    const msg = this.buildCreditPaymentSms(paymentRecord, cfg);
+    const dailySummary = paymentRecord.customerId
+      ? await this.getCustomerDailySummary(paymentRecord.customerId, paymentRecord.date, {
+          asOfIso: paymentRecord.date || null,
+          overrideCurrentBalance: paymentRecord.remainingBalance
+        })
+      : null;
+    const msg = this.buildCreditPaymentSms(paymentRecord, cfg, null, dailySummary);
     setTimeout(() => {
       this.dispatchSms(paymentRecord.customerPhone, msg, {
         interactive: false,
@@ -883,24 +1177,38 @@ const SMSManager = {
       } catch (e) {}
     }
 
+    const dailySummary = sale.customerId
+      ? await this.getCustomerDailySummary(sale.customerId, sale.timestamp || sale.date, {
+          asOfIso: sale.timestamp || null,
+          overrideCurrentBalance: sale.customerNewBalance
+        })
+      : null;
+
     this._openModal({
       title: `Invoice SMS (${sale.invoiceNo || ''})`,
       customerName: sale.customerName || 'Walk-in Customer',
       phone,
       lang: cfg.lang,
-      buildMessage: (lang) => this.buildInvoiceSms(sale, cfg, lang)
+      buildMessage: (lang) => this.buildInvoiceSms(sale, cfg, lang, dailySummary)
     });
   },
 
   async openCreditPaymentSmsModal(record) {
     if (!record) return;
     const cfg = await this.getConfig();
+    const dailySummary = record.customerId
+      ? await this.getCustomerDailySummary(record.customerId, record.date, {
+          asOfIso: record.date || null,
+          overrideCurrentBalance: record.remainingBalance
+        })
+      : null;
+
     this._openModal({
       title: `Credit Payment SMS (${record.receiptNo || ''})`,
       customerName: record.customerName || 'Customer',
       phone: record.customerPhone || '',
       lang: cfg.lang,
-      buildMessage: (lang) => this.buildCreditPaymentSms(record, cfg, lang)
+      buildMessage: (lang) => this.buildCreditPaymentSms(record, cfg, lang, dailySummary)
     });
   },
 
@@ -910,13 +1218,15 @@ const SMSManager = {
     if (!cust) return;
 
     const cfg = await this.getConfig();
+    const dailySummary = await this.getCustomerDailySummary(cust.id, new Date(), { custObj: cust });
+
     this._openModal({
       title: 'Customer Credit Balance SMS',
       customerId: cust.id,
       customerName: cust.name || 'Customer',
       phone: cust.phone || '',
       lang: cfg.lang,
-      buildMessage: (lang) => this.buildBalanceReminderSms(cust, cfg, lang)
+      buildMessage: (lang) => this.buildBalanceReminderSms(cust, cfg, lang, dailySummary)
     });
   },
 
