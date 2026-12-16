@@ -347,9 +347,13 @@ const ShiftManager = {
               <div class="font-mono text-[11px] text-slate-400">${s.date || this.getDateStr(s.startTime)}</div>
               ${s.notes ? `<div class="text-[10px] text-slate-500 truncate max-w-[180px]">${s.notes}</div>` : ''}
             </td>
-            <td class="p-3 font-mono text-right text-slate-300">${formatLKR(s.openingBalance || s.startingFloat || 0)}</td>
+            <td class="p-3 font-mono text-right text-slate-300">
+              <div>${formatLKR(s.totalStartingCash !== undefined ? s.totalStartingCash : (s.openingBalance || s.startingFloat || 0))}</div>
+              ${(s.marketCashTaken || 0) > 0 ? `<div class="text-[10px] text-teal-400">Market Cash: ${formatLKR(s.marketCashTaken)}</div>` : ''}
+            </td>
             <td class="p-3 font-mono text-right text-rose-400 font-bold" title="Market: ${formatLKR(s.marketPurchases || 0)} | Supplier: ${formatLKR(s.supplierCreditPaid || 0)} | Salary: ${formatLKR(s.salariesPaid || 0)} | Exp: ${formatLKR(s.otherExpenses || 0)}">
-              ${formatLKR(s.totalOutflows || 0)}
+              <div>${formatLKR(s.totalOutflows || 0)}</div>
+              ${(s.marketCashTaken || 0) > 0 ? `<div class="text-[10px] ${(s.marketCashBalance || 0) >= 0 ? 'text-emerald-400' : 'text-amber-400'}">Mkt Bal: ${formatLKR(s.marketCashBalance || 0)}</div>` : ''}
             </td>
             <td class="p-3 font-mono text-right text-sky-400 font-bold">${formatLKR(s.impliedSales || 0)}</td>
             <td class="p-3 font-mono text-right text-slate-100 font-bold">${formatLKR(s.closingHandCash || s.actualCash || 0)}</td>
@@ -444,6 +448,8 @@ const ShiftManager = {
     if (openInput && this.activeShift) {
       openInput.value = Number(this.activeShift.startingFloat || 0);
     }
+    const extraCheck = document.getElementById('cfMarketCashIsExtraCheck');
+    if (extraCheck) extraCheck.checked = true;
     this._syncCashFlowActiveShiftToggle();
     this.recalculateCashFlow();
   },
@@ -501,6 +507,8 @@ const ShiftManager = {
     const num = (id) => parseFloat(document.getElementById(id)?.value) || 0;
     const date = document.getElementById('cfDateInput')?.value || this.getDateStr(new Date());
     const openingBalance = num('cfOpeningCashInput');
+    const marketCashTaken = num('cfMarketCashTakenInput');
+    const marketCashIsExtra = document.getElementById('cfMarketCashIsExtraCheck')?.checked !== false;
     const marketPurchases = num('cfMarketPurchasesInput');
     const supplierCreditPaid = num('cfSupplierBillsPaidInput');
     const salariesPaid = num('cfSalariesPaidInput');
@@ -510,14 +518,20 @@ const ShiftManager = {
     const closingHandCash = num('cfClosingHandCashInput');
     const notes = document.getElementById('cfNotesInput')?.value.trim() || '';
 
+    const totalStartingCash = openingBalance + (marketCashIsExtra ? marketCashTaken : 0);
+    const marketCashBalance = marketCashTaken - marketPurchases;
     const totalOutflows = marketPurchases + supplierCreditPaid + salariesPaid + otherExpenses;
-    const impliedSales = (closingHandCash + nonCashReceived + ownerDrawings + totalOutflows) - openingBalance;
-    const netCashProfit = (closingHandCash + nonCashReceived + ownerDrawings) - openingBalance;
+    const impliedSales = (closingHandCash + nonCashReceived + ownerDrawings + totalOutflows) - totalStartingCash;
+    const netCashProfit = (closingHandCash + nonCashReceived + ownerDrawings) - totalStartingCash;
     const operatingExclDebt = netCashProfit + supplierCreditPaid;
 
     return {
       date,
       openingBalance,
+      marketCashTaken,
+      marketCashIsExtra,
+      totalStartingCash,
+      marketCashBalance,
       marketPurchases,
       supplierCreditPaid,
       salariesPaid,
@@ -535,6 +549,8 @@ const ShiftManager = {
 
   recalculateCashFlow() {
     const data = this._readCashFlowInputs();
+    const elStartPool = document.getElementById('cfPreviewStartingPool');
+    const elMarketBal = document.getElementById('cfPreviewMarketBalance');
     const elOut = document.getElementById('cfPreviewOutflows');
     const elSales = document.getElementById('cfPreviewImpliedSales');
     const elProfit = document.getElementById('cfPreviewNetProfit');
@@ -542,30 +558,45 @@ const ShiftManager = {
     const elLabel = document.getElementById('cfPreviewProfitLabel');
     const elNote = document.getElementById('cfPreviewOperatingNote');
 
+    if (elStartPool) elStartPool.textContent = formatLKR(data.totalStartingCash);
+    if (elMarketBal) {
+      if (data.marketCashTaken > 0) {
+        if (data.marketCashBalance >= 0) {
+          elMarketBal.textContent = `Market ඉතිරි: ${formatLKR(data.marketCashBalance)}`;
+          elMarketBal.className = 'text-[10px] text-emerald-400 font-bold mt-0.5';
+        } else {
+          elMarketBal.textContent = `අතින් වැඩිපුර: ${formatLKR(Math.abs(data.marketCashBalance))}`;
+          elMarketBal.className = 'text-[10px] text-amber-400 font-bold mt-0.5';
+        }
+      } else {
+        elMarketBal.textContent = data.marketCashIsExtra ? 'Open + Market Cash' : 'From Opening Balance';
+        elMarketBal.className = 'text-[10px] text-slate-400 mt-0.5';
+      }
+    }
     if (elOut) elOut.textContent = formatLKR(data.totalOutflows);
     if (elSales) elSales.textContent = formatLKR(Math.max(0, data.impliedSales));
 
     const isProfit = data.netCashProfit >= 0;
     if (elProfit) {
       elProfit.textContent = `${isProfit ? '+' : ''}${formatLKR(data.netCashProfit)}`;
-      elProfit.className = `text-xl font-black font-mono mt-1 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`;
+      elProfit.className = `text-lg font-black font-mono mt-1 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`;
     }
     if (elCard) {
       elCard.className = isProfit
-        ? 'p-3.5 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center'
-        : 'p-3.5 bg-rose-950/30 border border-rose-700/60 rounded-2xl flex flex-col justify-center';
+        ? 'p-3 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center'
+        : 'p-3 bg-rose-950/30 border border-rose-700/60 rounded-2xl flex flex-col justify-center';
     }
     if (elLabel) {
       elLabel.innerHTML = isProfit
-        ? '📈 දවසේ මුදල් ලාභය (Net Profit / Surplus)'
-        : '📉 දවසේ මුදල් අලාභය (Net Loss / Deficit)';
+        ? '📈 දවසේ මුදල් ලාභය (Net Profit)'
+        : '📉 දවසේ මුදල් අලාභය (Net Loss)';
       elLabel.className = `text-[11px] font-extrabold ${isProfit ? 'text-emerald-300' : 'text-rose-300'}`;
     }
     if (elNote) {
       if (data.supplierCreditPaid > 0) {
-        elNote.textContent = `පැරණි ණය ගෙවීම් හැර ලාභය: ${data.operatingExclDebt >= 0 ? '+' : ''}${formatLKR(data.operatingExclDebt)}`;
+        elNote.textContent = `පැරණි ණය හැර ලාභය: ${data.operatingExclDebt >= 0 ? '+' : ''}${formatLKR(data.operatingExclDebt)}`;
       } else {
-        elNote.textContent = '(Closing + Card + Drawings) - Opening';
+        elNote.textContent = '(Closing + Card + Drawings) - Starting';
       }
     }
   },
@@ -584,6 +615,10 @@ const ShiftManager = {
       endTime: new Date().toISOString(),
       startingFloat: cf.openingBalance,
       openingBalance: cf.openingBalance,
+      marketCashTaken: cf.marketCashTaken,
+      marketCashIsExtra: cf.marketCashIsExtra,
+      totalStartingCash: cf.totalStartingCash,
+      marketCashBalance: cf.marketCashBalance,
       marketPurchases: cf.marketPurchases,
       supplierCreditPaid: cf.supplierCreditPaid,
       salariesPaid: cf.salariesPaid,
@@ -598,7 +633,7 @@ const ShiftManager = {
       cashSales: Math.max(0, Math.round(cf.impliedSales * 100) / 100),
       cardSales: cf.nonCashReceived,
       actualCash: cf.closingHandCash,
-      expectedCash: cf.openingBalance,
+      expectedCash: cf.totalStartingCash,
       variance: Math.round(cf.netCashProfit * 100) / 100,
       notes: cf.notes,
       status: 'closed'
@@ -671,7 +706,10 @@ const ShiftManager = {
       </div>
       <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
         <div class="flex justify-between"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Taken${cf.marketCashIsExtra ? ' (+)' : ' (Incl)'}:</span><span>${formatLKR(cf.marketCashTaken)}</span></div>` : ''}
+        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between font-bold"><span>Total Starting Pool:</span><span>${formatLKR(cf.totalStartingCash || cf.openingBalance || 0)}</span></div>` : ''}
         <div class="flex justify-between"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Bal:</span><span>${formatLKR(cf.marketCashBalance || 0)}</span></div>` : ''}
         <div class="flex justify-between"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
         <div class="flex justify-between"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
         <div class="flex justify-between"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>

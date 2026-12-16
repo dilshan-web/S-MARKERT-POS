@@ -3103,6 +3103,15 @@ html.light ::-webkit-scrollbar-thumb:hover {
                          class="w-full p-2.5 bg-slate-950 border border-emerald-700/70 rounded-xl text-emerald-300 font-mono font-black focus:outline-none focus:border-emerald-400" />
                 </div>
                 <div>
+                  <label class="block text-teal-300 font-bold mb-1">👜 මාර්කට් එකට අරන් ගිය මුදල (Market Cash Taken)</label>
+                  <input id="cfMarketCashTakenInput" type="number" step="0.01" min="0" placeholder="0.00" oninput="ShiftManager.recalculateCashFlow()"
+                         class="w-full p-2.5 bg-slate-950 border border-teal-700/70 rounded-xl text-teal-300 font-mono font-black focus:outline-none focus:border-teal-400" />
+                  <label class="flex items-center gap-1.5 mt-1 text-[10px] text-slate-400 cursor-pointer select-none">
+                    <input id="cfMarketCashIsExtraCheck" type="checkbox" checked onchange="ShiftManager.recalculateCashFlow()" class="w-3.5 h-3.5 accent-teal-500 rounded cursor-pointer" />
+                    <span>ආරම්භක මුදලට අමතරව ගෙනගිය මුදලක් (Add to Starting Cash)</span>
+                  </label>
+                </div>
+                <div>
                   <label class="block text-amber-300 font-bold mb-1">🛒 Market බඩු ගෙනා මුදල (Market Purchases)</label>
                   <input id="cfMarketPurchasesInput" type="number" step="0.01" min="0" placeholder="0.00" oninput="ShiftManager.recalculateCashFlow()"
                          class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-amber-300 font-mono font-bold focus:outline-none focus:border-amber-400" />
@@ -3148,21 +3157,26 @@ html.light ::-webkit-scrollbar-thumb:hover {
                 </div>
 
                 <!-- Live Calculated Summary Cards -->
-                <div class="lg:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-2xl flex flex-col justify-center">
-                    <div class="text-[11px] text-slate-400 font-bold">📤 මුළු ගෙවීම් සහ වියදම් (Total Outflows)</div>
-                    <div id="cfPreviewOutflows" class="text-lg font-black text-rose-400 font-mono mt-1">Rs. 0.00</div>
+                <div class="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div class="p-3 bg-slate-950 border border-teal-800/50 rounded-2xl flex flex-col justify-center">
+                    <div class="text-[11px] text-teal-300 font-bold">👜 මුළු ආරම්භක &amp; මාර්කට් මුදල</div>
+                    <div id="cfPreviewStartingPool" class="text-base font-black text-teal-300 font-mono mt-1">Rs. 0.00</div>
+                    <div id="cfPreviewMarketBalance" class="text-[10px] text-slate-400 mt-0.5">Market ඉතිරි: Rs. 0.00</div>
+                  </div>
+                  <div class="p-3 bg-slate-950 border border-slate-800 rounded-2xl flex flex-col justify-center">
+                    <div class="text-[11px] text-slate-400 font-bold">📤 මුළු ගෙවීම්/වියදම් (Outflows)</div>
+                    <div id="cfPreviewOutflows" class="text-base font-black text-rose-400 font-mono mt-1">Rs. 0.00</div>
                     <div class="text-[10px] text-slate-500 mt-0.5">Market + Supplier + Salary + Exp</div>
                   </div>
-                  <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-2xl flex flex-col justify-center">
-                    <div class="text-[11px] text-slate-400 font-bold">🛍️ ඇස්තමේන්තුගත දවසේ විකුණුම් (Implied Sales)</div>
-                    <div id="cfPreviewImpliedSales" class="text-lg font-black text-sky-400 font-mono mt-1">Rs. 0.00</div>
-                    <div class="text-[10px] text-slate-500 mt-0.5">Closing + Outflows - Opening</div>
+                  <div class="p-3 bg-slate-950 border border-slate-800 rounded-2xl flex flex-col justify-center">
+                    <div class="text-[11px] text-slate-400 font-bold">🛍️ ඇස්තමේන්තුගත විකුණුම් (Sales)</div>
+                    <div id="cfPreviewImpliedSales" class="text-base font-black text-sky-400 font-mono mt-1">Rs. 0.00</div>
+                    <div class="text-[10px] text-slate-500 mt-0.5">Closing + Outflows - Starting</div>
                   </div>
-                  <div id="cfPreviewProfitCard" class="p-3.5 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center">
+                  <div id="cfPreviewProfitCard" class="p-3 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center">
                     <div id="cfPreviewProfitLabel" class="text-[11px] text-emerald-300 font-extrabold">📈 දවසේ මුදල් ලාභ/අලාභය (Net Cash P&amp;L)</div>
-                    <div id="cfPreviewNetProfit" class="text-xl font-black text-emerald-400 font-mono mt-1">Rs. 0.00</div>
-                    <div id="cfPreviewOperatingNote" class="text-[10px] text-slate-400 mt-0.5">(Closing + Card + Drawings) - Opening</div>
+                    <div id="cfPreviewNetProfit" class="text-lg font-black text-emerald-400 font-mono mt-1">Rs. 0.00</div>
+                    <div id="cfPreviewOperatingNote" class="text-[10px] text-slate-400 mt-0.5">(Closing + Card + Drawings) - Starting</div>
                   </div>
                 </div>
               </div>

@@ -514,7 +514,8 @@ const DashboardManager = {
       return;
     }
 
-    const totalOpen = cfClosings.reduce((acc, c) => acc + (Number(c.openingBalance) || 0), 0);
+    const totalOpen = cfClosings.reduce((acc, c) => acc + (Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0), 0);
+    const totalMarketTaken = cfClosings.reduce((acc, c) => acc + (Number(c.marketCashTaken) || 0), 0);
     const totalOutflows = cfClosings.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
     const totalClose = cfClosings.reduce((acc, c) => acc + (Number(c.closingHandCash) || 0), 0);
     const totalSalesEst = cfClosings.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
@@ -529,10 +530,11 @@ const DashboardManager = {
             <span>🧮</span>
             <span>Cash-Flow Day Closing P&amp;L (${periodLabel}) &bull; ${cfClosings.length} ${cfClosings.length === 1 ? 'Entry' : 'Entries'}</span>
           </div>
-          <div class="text-[11px] text-slate-400 mt-0.5">Item Cost නැතිව Opening/Closing Cash සහ වියදම් මගින් ගණනය කළ ලාභ අලාභය</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Item Cost නැතිව Opening/Market Cash, Closing Cash සහ වියදම් මගින් ගණනය කළ ලාභ අලාභය</div>
         </div>
         <div class="flex flex-wrap items-center gap-4 text-xs font-mono">
-          <div><span class="text-slate-400">Open:</span> <strong class="text-slate-200">${formatLKR(totalOpen)}</strong></div>
+          <div><span class="text-slate-400">Starting:</span> <strong class="text-slate-200">${formatLKR(totalOpen)}</strong></div>
+          ${totalMarketTaken > 0 ? `<div><span class="text-slate-400">Mkt Cash:</span> <strong class="text-teal-300">${formatLKR(totalMarketTaken)}</strong></div>` : ''}
           <div><span class="text-slate-400">Outflows:</span> <strong class="text-rose-400">${formatLKR(totalOutflows)}</strong></div>
           <div><span class="text-slate-400">Hand Cash:</span> <strong class="text-sky-300">${formatLKR(totalClose)}</strong></div>
           <div><span class="text-slate-400">Est. Sales:</span> <strong class="text-sky-400">${formatLKR(Math.max(0, totalSalesEst))}</strong></div>
