@@ -3202,7 +3202,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
                 <h4 data-i18n="shiftsHistoryTitle" class="text-sm font-bold text-slate-100">Shift History, Cash-Flow P&amp;L &amp; Z-Reports</h4>
                 <div id="shiftCashFlowMonthSummary" class="text-[11px] text-slate-400 mt-0.5">Loading monthly cash-flow summary...</div>
               </div>
-              <div class="flex items-center gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
                 <div class="flex items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
                   <span class="text-slate-400 font-semibold">📆 Month:</span>
                   <input type="month" id="shiftHistoryMonthFilter" onchange="ShiftManager.renderShiftsHistory()"
@@ -3211,6 +3211,9 @@ html.light ::-webkit-scrollbar-thumb:hover {
                     All
                   </button>
                 </div>
+                <button type="button" onclick="ShiftManager.downloadMonthlyCashFlowA4PDF()" class="px-3.5 py-2 bg-gradient-to-r from-sky-600 to-emerald-600 hover:from-sky-500 hover:to-emerald-500 text-white rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 shadow-md shadow-sky-600/30 cursor-pointer">
+                  <span>📄</span> <span>Download Monthly A4 PDF (මාසික A4 වාර්තාව)</span>
+                </button>
               </div>
             </div>
             <div class="overflow-x-auto">
@@ -3280,6 +3283,9 @@ html.light ::-webkit-scrollbar-thumb:hover {
               </button>
               <button onclick="ReportsManager.setReportType('expenses_report')" data-type="expenses_report" class="report-type-btn px-3 py-1.5 bg-slate-800 text-slate-300 hover:text-white rounded-xl text-xs font-semibold whitespace-nowrap transition">
                 💸 Expenses Breakdown (වියදම්)
+              </button>
+              <button onclick="ReportsManager.setReportType('cashflow_report')" data-type="cashflow_report" class="report-type-btn px-3 py-1.5 bg-slate-800 text-amber-300 hover:text-white rounded-xl text-xs font-semibold whitespace-nowrap transition">
+                🧮 Cash-Flow P&amp;L (මුදල් ප්‍රවාහ ලාභ/අලාභ)
               </button>
             </div>
 
