@@ -159,10 +159,15 @@ const App = {
       seedDatabaseIfEmpty().catch(e => console.warn('[App] Background seed notice:', e));
     } catch (e) {}
 
-    // 4. Init Sound Manager setting safely
+    // 4. Init Sound Manager & MRP Display setting safely
     try {
       const beepVal = await getSetting('beep_sound_enabled', true);
       SoundManager.enabled = beepVal === true || beepVal === 'true';
+    } catch (e) {}
+    try {
+      if (typeof window.syncMrpSettingFromDb === 'function') {
+        await syncMrpSettingFromDb();
+      }
     } catch (e) {}
 
     // 5. Init Shift Manager safely
@@ -541,6 +546,15 @@ const App = {
 
     const updateTime = () => {
       const now = new Date();
+      const currentDateStr = typeof window.getLocalDateStr === 'function'
+        ? getLocalDateStr(now)
+        : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+      if (this._lastClockDateStr && this._lastClockDateStr !== currentDateStr) {
+        this.handleDayRollover(currentDateStr);
+      }
+      this._lastClockDateStr = currentDateStr;
+
       if (clockEl) {
         clockEl.textContent = now.toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       }
@@ -561,7 +575,26 @@ const App = {
       }
     };
     updateTime();
-    setInterval(updateTime, 1000);
+    if (!this._clockTimer) {
+      this._clockTimer = setInterval(updateTime, 1000);
+    }
+  },
+
+  handleDayRollover(newDateStr) {
+    console.log('[App] New calendar day detected! Resetting daily views to:', newDateStr);
+    try {
+      if (window.DashboardManager && typeof DashboardManager.resetForNewDay === 'function') {
+        DashboardManager.resetForNewDay(newDateStr, this.currentTab === 'dashboard');
+      }
+      if (window.ExpenseManager && typeof ExpenseManager.resetForNewDay === 'function') {
+        ExpenseManager.resetForNewDay(newDateStr, this.currentTab === 'expenses');
+      }
+      if (window.ReportsManager && typeof ReportsManager.resetForNewDay === 'function') {
+        ReportsManager.resetForNewDay(newDateStr, this.currentTab === 'reports');
+      }
+    } catch (e) {
+      console.warn('[App] Day rollover reset notice:', e);
+    }
   },
 
   registerServiceWorker() {

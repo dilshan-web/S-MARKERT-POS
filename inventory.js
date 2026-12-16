@@ -9,10 +9,25 @@ const InventoryManager = {
   selectedProductForSticker: null,
 
   async init() {
+    if (typeof window.syncMrpSettingFromDb === 'function') {
+      await syncMrpSettingFromDb();
+    }
     await this.renderInventoryTable();
     await this.renderValuationCards();
     await this.populateCategoryDropdown();
     await this.populateSupplierDropdown();
+  },
+
+  async toggleShowMrp(enabled) {
+    const isOn = Boolean(enabled);
+    if (typeof window.setMrpVisible === 'function') {
+      await setMrpVisible(isOn);
+    }
+    await this.renderInventoryTable();
+    if (window.POSManager) {
+      POSManager.renderCart();
+      await POSManager.renderProductGrid();
+    }
   },
 
   async populateCategoryDropdown() {
@@ -138,6 +153,8 @@ const InventoryManager = {
       return;
     }
 
+    const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
+
     tableBody.innerHTML = products.map(p => {
       const isOut = p.currentStock <= 0;
       const minThreshold = Number(p.minStock) || 0;
@@ -160,7 +177,7 @@ const InventoryManager = {
           </td>
           <td class="p-3 text-slate-300">${p.category || '-'}</td>
           <td class="p-3 text-right font-mono">
-            ${Number(p.markedPrice || 0) > 0 ? `<div class="font-bold text-emerald-400 text-xs">MRP: ${formatLKR(p.markedPrice)}</div>` : ''}
+            ${showMrp && Number(p.markedPrice || 0) > 0 ? `<div class="font-bold text-emerald-400 text-xs">MRP: ${formatLKR(p.markedPrice)}</div>` : ''}
             <div class="font-bold text-sky-400 text-xs">${I18n.t('retailTag')}: ${formatLKR(p.sellingPrice)}</div>
             <div class="font-bold text-amber-300 text-xs">${I18n.t('wholesaleTag')}: ${formatLKR(p.wholesalePrice || p.sellingPrice)}</div>
             <div class="text-slate-500 text-[10px]">Cost: ${formatLKR(p.costPrice)}</div>

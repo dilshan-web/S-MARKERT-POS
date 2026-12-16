@@ -5,8 +5,21 @@
 const ShiftManager = {
   activeShift: null,
 
+  getDateStr(d) {
+    if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') return getLocalDateStr(d);
+    const dateObj = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return typeof d === 'string' ? d.slice(0, 10) : '';
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  },
+
   async init() {
     await this.checkActiveShift();
+    this.initCashFlowForm();
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter && !monthFilter.value) {
+      monthFilter.value = this.getDateStr(new Date()).slice(0, 7);
+    }
     await this.renderShiftsHistory();
   },
 
@@ -35,6 +48,7 @@ const ShiftManager = {
     const shiftViewCard = document.getElementById('activeShiftDetailsCard');
 
     if (this.activeShift) {
+      this._syncCashFlowActiveShiftToggle();
       if (statusPill) {
         statusPill.innerHTML = `
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -76,6 +90,7 @@ const ShiftManager = {
         `;
       }
     } else {
+      this._syncCashFlowActiveShiftToggle();
       if (statusPill) {
         statusPill.innerHTML = `
           <span class="w-2 h-2 rounded-full bg-rose-400"></span>
@@ -289,31 +304,409 @@ const ShiftManager = {
     const tbody = document.getElementById('shiftsHistoryTableBody');
     if (!tbody) return;
 
-    const shifts = await db.shifts.reverse().toArray();
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter')?.value || '';
+    let shifts = await db.shifts.reverse().toArray();
+
+    if (monthFilter) {
+      shifts = shifts.filter(s => {
+        const dStr = s.date || this.getDateStr(s.startTime || s.endTime);
+        return dStr && dStr.startsWith(monthFilter);
+      });
+    }
+
+    // Monthly Cash-Flow P&L summary banner
+    const summaryEl = document.getElementById('shiftCashFlowMonthSummary');
+    if (summaryEl) {
+      const cfEntries = shifts.filter(s => s.entryType === 'cashflow');
+      const cfSales = cfEntries.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+      const cfOutflows = cfEntries.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+      const cfProfit = cfEntries.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+      const scopeTxt = monthFilter ? `Month ${monthFilter}` : 'All Time';
+      summaryEl.innerHTML = cfEntries.length > 0
+        ? `🧮 <strong>${scopeTxt} Cash-Flow P&amp;L (${cfEntries.length} days):</strong> Est. Sales <strong class="text-sky-400 font-mono">${formatLKR(cfSales)}</strong> &bull; Outflows <strong class="text-rose-400 font-mono">${formatLKR(cfOutflows)}</strong> &bull; Net P&amp;L <strong class="${cfProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-mono">${cfProfit >= 0 ? '+' : ''}${formatLKR(cfProfit)}</strong>`
+        : `${scopeTxt}: ${shifts.length} shift records`;
+    }
+
     if (shifts.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">No shift history found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400">No shift or cash-flow closing records found for this period.</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = shifts.map(s => `
-      <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
-        <td class="p-3 font-mono font-bold text-sky-400">#${s.id}</td>
-        <td class="p-3 font-semibold text-slate-100">${s.cashierName}</td>
-        <td class="p-3 font-mono text-slate-400">${new Date(s.startTime).toLocaleDateString()} ${new Date(s.startTime).toLocaleTimeString()}</td>
-        <td class="p-3 font-mono text-right">${formatLKR(s.startingFloat)}</td>
-        <td class="p-3 font-mono text-right text-emerald-400 font-bold">${formatLKR((s.cashSales || 0) + (s.cardSales || 0))}</td>
-        <td class="p-3 font-mono text-right font-bold ${(s.variance || 0) < 0 ? 'text-rose-400' : (s.variance || 0) > 0 ? 'text-sky-400' : 'text-slate-300'}">
-          ${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}
-        </td>
-        <td class="p-3 text-center">
-          <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${
-            s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'
-          }">
-            ${(s.status || 'closed').toUpperCase()}
-          </span>
-        </td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = shifts.map(s => {
+      if (s.entryType === 'cashflow') {
+        const profit = Number(s.netCashProfit) || 0;
+        const isProfit = profit >= 0;
+        return `
+          <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs bg-amber-950/10">
+            <td class="p-3">
+              <div class="font-mono font-bold text-amber-400">#${s.id}</div>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-700">CASH-FLOW P&amp;L</span>
+            </td>
+            <td class="p-3">
+              <div class="font-semibold text-slate-100">${s.cashierName || 'Staff'}</div>
+              <div class="font-mono text-[11px] text-slate-400">${s.date || this.getDateStr(s.startTime)}</div>
+              ${s.notes ? `<div class="text-[10px] text-slate-500 truncate max-w-[180px]">${s.notes}</div>` : ''}
+            </td>
+            <td class="p-3 font-mono text-right text-slate-300">${formatLKR(s.openingBalance || s.startingFloat || 0)}</td>
+            <td class="p-3 font-mono text-right text-rose-400 font-bold" title="Market: ${formatLKR(s.marketPurchases || 0)} | Supplier: ${formatLKR(s.supplierCreditPaid || 0)} | Salary: ${formatLKR(s.salariesPaid || 0)} | Exp: ${formatLKR(s.otherExpenses || 0)}">
+              ${formatLKR(s.totalOutflows || 0)}
+            </td>
+            <td class="p-3 font-mono text-right text-sky-400 font-bold">${formatLKR(s.impliedSales || 0)}</td>
+            <td class="p-3 font-mono text-right text-slate-100 font-bold">${formatLKR(s.closingHandCash || s.actualCash || 0)}</td>
+            <td class="p-3 font-mono text-right font-black ${isProfit ? 'text-emerald-400' : 'text-rose-400'}">
+              ${isProfit ? '+' : ''}${formatLKR(profit)}
+              <div class="text-[9px] font-sans font-bold">${isProfit ? 'PROFIT (ලාභය)' : 'LOSS (අලාභය)'}</div>
+            </td>
+            <td class="p-3 text-center whitespace-nowrap space-x-1">
+              <button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Print Cash-Flow Slip">🖨️</button>
+              <button onclick="ShiftManager.deleteCashFlowEntry(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition" title="Delete Entry">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }
+
+      const posTotalSales = (s.cashSales || 0) + (s.cardSales || 0) + (s.bankSales || 0) + (s.creditSales || 0);
+      return `
+        <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
+          <td class="p-3">
+            <div class="font-mono font-bold text-sky-400">#${s.id}</div>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'}">${(s.status || 'closed').toUpperCase()}</span>
+          </td>
+          <td class="p-3">
+            <div class="font-semibold text-slate-100">${s.cashierName || 'Cashier'}</div>
+            <div class="font-mono text-[11px] text-slate-400">${new Date(s.startTime).toLocaleDateString()} ${new Date(s.startTime).toLocaleTimeString()}</div>
+          </td>
+          <td class="p-3 font-mono text-right">${formatLKR(s.startingFloat)}</td>
+          <td class="p-3 font-mono text-right text-slate-400">${s.salesCount || 0} bills</td>
+          <td class="p-3 font-mono text-right text-emerald-400 font-bold">${formatLKR(posTotalSales)}</td>
+          <td class="p-3 font-mono text-right text-slate-200">${s.status === 'closed' ? formatLKR(s.actualCash || 0) : '-'}</td>
+          <td class="p-3 font-mono text-right font-bold ${(s.variance || 0) < 0 ? 'text-rose-400' : (s.variance || 0) > 0 ? 'text-sky-400' : 'text-slate-300'}">
+            ${s.status === 'closed' ? `${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}` : 'Open'}
+          </td>
+          <td class="p-3 text-center whitespace-nowrap">
+            ${s.status === 'closed' ? `<button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Reprint Z-Report">🖨️</button>` : `<button onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold">Close</button>`}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  },
+
+  clearHistoryMonthFilter() {
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter) monthFilter.value = '';
+    this.renderShiftsHistory();
+  },
+
+  _syncCashFlowActiveShiftToggle() {
+    const wrapper = document.getElementById('cfAlsoCloseShiftWrapper');
+    const txt = document.getElementById('cfAlsoCloseActiveShiftText');
+    if (!wrapper) return;
+    if (this.activeShift) {
+      wrapper.classList.remove('hidden');
+      if (txt) txt.textContent = `Also close current Open Shift #${this.activeShift.id} (Float: ${formatLKR(this.activeShift.startingFloat || 0)})`;
+    } else {
+      wrapper.classList.add('hidden');
+    }
+  },
+
+  initCashFlowForm() {
+    const dateInput = document.getElementById('cfDateInput');
+    if (dateInput && !dateInput.value) {
+      dateInput.value = this.getDateStr(new Date());
+    }
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && (!openInput.value || Number(openInput.value) === 0) && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+    this._syncCashFlowActiveShiftToggle();
+    this.recalculateCashFlow();
+  },
+
+  openCashFlowPanel() {
+    this.initCashFlowForm();
+    const panel = document.getElementById('cashFlowClosingPanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const openInput = document.getElementById('cfOpeningCashInput');
+    const closeInput = document.getElementById('cfClosingHandCashInput');
+    if (openInput && (!openInput.value || Number(openInput.value) === 0)) {
+      openInput.focus();
+    } else if (closeInput) {
+      closeInput.focus();
+    }
+  },
+
+  resetCashFlowForm() {
+    const form = document.getElementById('cashFlowClosingForm');
+    if (form) form.reset();
+    const dateInput = document.getElementById('cfDateInput');
+    if (dateInput) dateInput.value = this.getDateStr(new Date());
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+    this._syncCashFlowActiveShiftToggle();
+    this.recalculateCashFlow();
+  },
+
+  async autoFillCashFlowFromDay() {
+    const dateStr = document.getElementById('cfDateInput')?.value || this.getDateStr(new Date());
+
+    // 1. Opening balance from open shift if present
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+
+    // 2. Pull expenses logged on that date (split salaries vs other expenses)
+    let salaries = 0;
+    let otherExp = 0;
+    try {
+      const allExp = await db.expenses.toArray();
+      allExp.forEach(e => {
+        if (e.category && e.category.toLowerCase().includes('farmer')) return;
+        if (this.getDateStr(e.date || e.timestamp) !== dateStr) return;
+        const cat = (e.category || '').toLowerCase();
+        const amt = Number(e.amount) || 0;
+        if (cat.includes('salary') || cat.includes('wage') || cat.includes('වැටුප්')) {
+          salaries += amt;
+        } else {
+          otherExp += amt;
+        }
+      });
+    } catch (e) {}
+
+    // 3. Pull GRN cash paid purchases on that date (if any)
+    let marketPaid = 0;
+    try {
+      const allPurchases = await db.purchases.toArray();
+      allPurchases.forEach(p => {
+        if (this.getDateStr(p.date || p.timestamp) !== dateStr) return;
+        marketPaid += Number(p.paidAmount) || 0;
+      });
+    } catch (e) {}
+
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v > 0 ? v.toFixed(2) : '';
+    };
+    setVal('cfSalariesPaidInput', salaries);
+    setVal('cfOtherExpensesInput', otherExp);
+    if (marketPaid > 0) setVal('cfMarketPurchasesInput', marketPaid);
+
+    this.recalculateCashFlow();
+    if (window.SoundManager) SoundManager.playScanBeep();
+  },
+
+  _readCashFlowInputs() {
+    const num = (id) => parseFloat(document.getElementById(id)?.value) || 0;
+    const date = document.getElementById('cfDateInput')?.value || this.getDateStr(new Date());
+    const openingBalance = num('cfOpeningCashInput');
+    const marketPurchases = num('cfMarketPurchasesInput');
+    const supplierCreditPaid = num('cfSupplierBillsPaidInput');
+    const salariesPaid = num('cfSalariesPaidInput');
+    const otherExpenses = num('cfOtherExpensesInput');
+    const nonCashReceived = num('cfNonCashReceivedInput');
+    const ownerDrawings = num('cfOwnerDrawingsInput');
+    const closingHandCash = num('cfClosingHandCashInput');
+    const notes = document.getElementById('cfNotesInput')?.value.trim() || '';
+
+    const totalOutflows = marketPurchases + supplierCreditPaid + salariesPaid + otherExpenses;
+    const impliedSales = (closingHandCash + nonCashReceived + ownerDrawings + totalOutflows) - openingBalance;
+    const netCashProfit = (closingHandCash + nonCashReceived + ownerDrawings) - openingBalance;
+    const operatingExclDebt = netCashProfit + supplierCreditPaid;
+
+    return {
+      date,
+      openingBalance,
+      marketPurchases,
+      supplierCreditPaid,
+      salariesPaid,
+      otherExpenses,
+      nonCashReceived,
+      ownerDrawings,
+      closingHandCash,
+      notes,
+      totalOutflows,
+      impliedSales,
+      netCashProfit,
+      operatingExclDebt
+    };
+  },
+
+  recalculateCashFlow() {
+    const data = this._readCashFlowInputs();
+    const elOut = document.getElementById('cfPreviewOutflows');
+    const elSales = document.getElementById('cfPreviewImpliedSales');
+    const elProfit = document.getElementById('cfPreviewNetProfit');
+    const elCard = document.getElementById('cfPreviewProfitCard');
+    const elLabel = document.getElementById('cfPreviewProfitLabel');
+    const elNote = document.getElementById('cfPreviewOperatingNote');
+
+    if (elOut) elOut.textContent = formatLKR(data.totalOutflows);
+    if (elSales) elSales.textContent = formatLKR(Math.max(0, data.impliedSales));
+
+    const isProfit = data.netCashProfit >= 0;
+    if (elProfit) {
+      elProfit.textContent = `${isProfit ? '+' : ''}${formatLKR(data.netCashProfit)}`;
+      elProfit.className = `text-xl font-black font-mono mt-1 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`;
+    }
+    if (elCard) {
+      elCard.className = isProfit
+        ? 'p-3.5 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center'
+        : 'p-3.5 bg-rose-950/30 border border-rose-700/60 rounded-2xl flex flex-col justify-center';
+    }
+    if (elLabel) {
+      elLabel.innerHTML = isProfit
+        ? '📈 දවසේ මුදල් ලාභය (Net Profit / Surplus)'
+        : '📉 දවසේ මුදල් අලාභය (Net Loss / Deficit)';
+      elLabel.className = `text-[11px] font-extrabold ${isProfit ? 'text-emerald-300' : 'text-rose-300'}`;
+    }
+    if (elNote) {
+      if (data.supplierCreditPaid > 0) {
+        elNote.textContent = `පැරණි ණය ගෙවීම් හැර ලාභය: ${data.operatingExclDebt >= 0 ? '+' : ''}${formatLKR(data.operatingExclDebt)}`;
+      } else {
+        elNote.textContent = '(Closing + Card + Drawings) - Opening';
+      }
+    }
+  },
+
+  async saveCashFlowClosing(event) {
+    if (event) event.preventDefault();
+    const user = AuthManager.currentUser || { id: 1, fullName: 'Super Admin' };
+    const cf = this._readCashFlowInputs();
+
+    const record = {
+      entryType: 'cashflow',
+      date: cf.date,
+      cashierId: user.id,
+      cashierName: user.fullName || user.username || 'Staff',
+      startTime: new Date().toISOString(),
+      endTime: new Date().toISOString(),
+      startingFloat: cf.openingBalance,
+      openingBalance: cf.openingBalance,
+      marketPurchases: cf.marketPurchases,
+      supplierCreditPaid: cf.supplierCreditPaid,
+      salariesPaid: cf.salariesPaid,
+      otherExpenses: cf.otherExpenses,
+      nonCashReceived: cf.nonCashReceived,
+      ownerDrawings: cf.ownerDrawings,
+      closingHandCash: cf.closingHandCash,
+      totalOutflows: cf.totalOutflows,
+      impliedSales: Math.round(cf.impliedSales * 100) / 100,
+      netCashProfit: Math.round(cf.netCashProfit * 100) / 100,
+      operatingExclDebt: Math.round(cf.operatingExclDebt * 100) / 100,
+      cashSales: Math.max(0, Math.round(cf.impliedSales * 100) / 100),
+      cardSales: cf.nonCashReceived,
+      actualCash: cf.closingHandCash,
+      expectedCash: cf.openingBalance,
+      variance: Math.round(cf.netCashProfit * 100) / 100,
+      notes: cf.notes,
+      status: 'closed'
+    };
+
+    const newId = await db.shifts.add(record);
+    record.id = newId;
+
+    // Optionally close active POS shift if checkbox is checked
+    const alsoCloseEl = document.getElementById('cfAlsoCloseActiveShiftCheck');
+    if (this.activeShift && alsoCloseEl && alsoCloseEl.checked) {
+      const expectedCash = (this.activeShift.startingFloat || 0) + (this.activeShift.cashSales || 0);
+      await db.shifts.update(this.activeShift.id, {
+        endTime: new Date().toISOString(),
+        expectedCash,
+        actualCash: cf.closingHandCash,
+        variance: cf.closingHandCash - expectedCash,
+        notes: cf.notes ? `${cf.notes} (Closed via Cash-Flow #${newId})` : `Closed via Cash-Flow #${newId}`,
+        status: 'closed'
+      });
+      this.activeShift = null;
+      this.updateShiftStatusUI();
+    }
+
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter) monthFilter.value = cf.date.slice(0, 7);
+
+    await this.renderShiftsHistory();
+    if (window.DashboardManager) {
+      DashboardManager.renderDashboard().catch(() => {});
+    }
+    if (window.SoundManager) SoundManager.playSuccessChime();
+    await this.printCashFlowSlip(record);
+  },
+
+  async reprintShiftOrCashFlow(shiftId) {
+    const shift = await db.shifts.get(shiftId);
+    if (!shift) return;
+    if (shift.entryType === 'cashflow') {
+      await this.printCashFlowSlip(shift);
+    } else {
+      await this.printShiftZReport(shift);
+    }
+  },
+
+  async deleteCashFlowEntry(shiftId) {
+    if (!confirm('මෙම Cash-Flow P&L සටහන මකා දමන්නද? (Delete this Cash-Flow closing record?)')) return;
+    await db.shifts.delete(shiftId);
+    await this.renderShiftsHistory();
+    if (window.DashboardManager) {
+      DashboardManager.renderDashboard().catch(() => {});
+    }
+  },
+
+  async printCashFlowSlip(cf) {
+    const storeName = await getSetting('store_name', '');
+    const storeNameSi = await getSetting('store_name_si', '');
+    const isProfit = (Number(cf.netCashProfit) || 0) >= 0;
+
+    const htmlContent = `
+      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
+        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
+        <div class="text-xs mt-1 font-bold">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
+        <div class="text-[11px]">Ref #${cf.id} &bull; Date: ${cf.date}</div>
+      </div>
+      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
+        <div class="flex justify-between"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
+        <div class="flex justify-between"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
+      </div>
+      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
+        <div class="flex justify-between"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
+        <div class="flex justify-between"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
+        <div class="flex justify-between"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
+        <div class="flex justify-between"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
+        <div class="flex justify-between"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
+        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
+        ${(cf.nonCashReceived || 0) > 0 ? `<div class="flex justify-between"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
+        ${(cf.ownerDrawings || 0) > 0 ? `<div class="flex justify-between"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
+        <div class="flex justify-between font-bold"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
+        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
+        <div class="flex justify-between text-sm font-black border-t-2 border-slate-900 pt-1">
+          <span>${isProfit ? 'NET PROFIT:' : 'NET LOSS:'}</span>
+          <span>${isProfit ? '+' : ''}${formatLKR(cf.netCashProfit || 0)}</span>
+        </div>
+        ${(cf.supplierCreditPaid || 0) > 0 ? `
+          <div class="flex justify-between text-[11px] font-bold">
+            <span>Excl. Old Debt Paid:</span>
+            <span>${(cf.operatingExclDebt || 0) >= 0 ? '+' : ''}${formatLKR(cf.operatingExclDebt || 0)}</span>
+          </div>
+        ` : ''}
+      </div>
+      ${cf.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${cf.notes}</div>` : ''}
+      <div class="text-center pt-4 text-xs font-mono">
+        <div>Prepared By: __________________</div>
+        <div class="mt-3">Owner Signature: __________________</div>
+      </div>
+    `;
+
+    const printArea = document.getElementById('thermalReceiptPrintArea');
+    if (printArea) {
+      printArea.innerHTML = htmlContent;
+      document.body.classList.add('printing-receipt');
+      window.print();
+      setTimeout(() => {
+        document.body.classList.remove('printing-receipt');
+      }, 1000);
+    }
   }
 };
 

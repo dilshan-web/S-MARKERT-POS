@@ -1241,7 +1241,8 @@ async function seedDatabaseIfEmpty() {
       { key: 'thermal_width', value: '80mm' },
       { key: 'receipt_footer', value: 'Thank you for shopping with us!' },
       { key: 'auto_print_receipt', value: false },
-      { key: 'beep_sound_enabled', value: true }
+      { key: 'beep_sound_enabled', value: true },
+      { key: 'show_mrp', value: true }
     ]);
   } else {
     const existingNameSi = await db.settings.get('store_name_si');
@@ -1716,12 +1717,73 @@ async function seedDatabaseIfEmpty() {
 }
 
 function getLocalDateStr(d) {
+  if (typeof d === 'string') {
+    const trimmed = d.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  }
   const date = d ? (d instanceof Date ? d : new Date(d)) : new Date();
-  if (isNaN(date.getTime())) return new Date().toISOString().slice(0, 10);
+  if (isNaN(date.getTime())) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function getLocalMonthStr(d) {
+  return getLocalDateStr(d).slice(0, 7);
+}
+
+// Global MRP Display Visibility State (Syncs localStorage + db.settings)
+window.showMrpEnabled = (function () {
+  try {
+    return localStorage.getItem('lankapos_show_mrp') !== 'false';
+  } catch (e) {
+    return true;
+  }
+})();
+
+function isMrpVisible() {
+  return window.showMrpEnabled !== false;
+}
+
+function _syncMrpCheckboxUI(enabled) {
+  const cb = document.getElementById('toggleShowMrpCheck');
+  if (cb) cb.checked = Boolean(enabled);
+}
+
+async function setMrpVisible(enabled) {
+  const isOn = Boolean(enabled);
+  window.showMrpEnabled = isOn;
+  try {
+    localStorage.setItem('lankapos_show_mrp', isOn ? 'true' : 'false');
+  } catch (e) {}
+  _syncMrpCheckboxUI(isOn);
+  try {
+    await setSetting('show_mrp', isOn);
+  } catch (e) {}
+  return isOn;
+}
+
+async function syncMrpSettingFromDb() {
+  try {
+    const record = await db.settings.get('show_mrp');
+    let isOn = window.showMrpEnabled !== false;
+    if (record && record.value !== undefined && record.value !== null && record.value !== '') {
+      isOn = !(record.value === false || record.value === 'false');
+      window.showMrpEnabled = isOn;
+      try {
+        localStorage.setItem('lankapos_show_mrp', isOn ? 'true' : 'false');
+      } catch (e) {}
+    }
+    _syncMrpCheckboxUI(isOn);
+    return isOn;
+  } catch (e) {
+    _syncMrpCheckboxUI(isMrpVisible());
+    return isMrpVisible();
+  }
 }
 
 async function getSetting(key, defaultValue = '') {
@@ -1746,3 +1808,8 @@ window.getSetting = getSetting;
 window.setSetting = setSetting;
 window.formatLKR = formatLKR;
 window.seedDatabaseIfEmpty = seedDatabaseIfEmpty;
+window.getLocalDateStr = getLocalDateStr;
+window.getLocalMonthStr = getLocalMonthStr;
+window.isMrpVisible = isMrpVisible;
+window.setMrpVisible = setMrpVisible;
+window.syncMrpSettingFromDb = syncMrpSettingFromDb;

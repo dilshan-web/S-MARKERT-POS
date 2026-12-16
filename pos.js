@@ -22,6 +22,9 @@ const POSManager = {
 
   async init() {
     this.taxRate = Number(await getSetting('tax_rate', 0)) || 0;
+    if (typeof window.syncMrpSettingFromDb === 'function') {
+      await syncMrpSettingFromDb();
+    }
     this.renderCart();
     this.updatePricingModeUI();
     this.handleWindowResize();
@@ -572,12 +575,13 @@ const POSManager = {
   },
 
   calculateTotals() {
+    const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
     let subtotalMRP = 0;
     let subtotal = 0;
     let totalItemDiscounts = 0;
 
     this.cart.forEach(item => {
-      const mrp = (item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : Number(item.price);
+      const mrp = (showMrp && item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : Number(item.price);
       subtotalMRP += (mrp * item.qty);
       subtotal += (item.price * item.qty);
       totalItemDiscounts += (item.itemDiscountAmount || 0);
@@ -640,8 +644,9 @@ const POSManager = {
       if (emptyState) emptyState.classList.remove('hidden');
     } else {
       if (emptyState) emptyState.classList.add('hidden');
+      const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
       cartContainer.innerHTML = this.cart.map((item, index) => {
-        const mrp = Number(item.markedPrice) || Number(item.retailPrice) || Number(item.price);
+        const mrp = showMrp ? (Number(item.markedPrice) || Number(item.retailPrice) || Number(item.price)) : Number(item.price);
         const itemSaving = ((mrp - item.price) * item.qty) + (item.itemDiscountAmount || 0);
         // Profit calculation: (selling price - cost price) × qty
         const costPrice = Number(item.costPrice) || 0;
@@ -690,7 +695,7 @@ const POSManager = {
                               if(event.key==='Escape'){ POSManager.renderCart(); POSManager.focusSearchInput(); }"
                    onblur="POSManager.updateItemPriceInline(${index}, this.value)" />
             <div class="text-[10px] text-slate-500 font-mono">per ${item.unit}</div>
-            ${mrp > item.price ? `
+            ${showMrp && mrp > item.price ? `
               <div class="text-[9px] text-slate-500 line-through font-mono">MRP ${formatLKR(mrp)}</div>
             ` : ''}
             <div class="text-[9px] font-mono font-bold ${profitColor}" title="Profit per line">P: ${profitLabel}</div>
@@ -1697,8 +1702,12 @@ const POSManager = {
     const cleanCashier = this.cleanReceiptText(sale.cashierName) || 'Cashier';
     const cleanCustomer = this.cleanReceiptText(sale.customerName) || 'Walk-in Customer';
 
+    const showMrp = (settings && settings.showMrp !== undefined)
+      ? Boolean(settings.showMrp)
+      : (typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true);
+
     const itemsRows = (sale.items || []).map((item, idx) => {
-      const mrp = (item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : 0;
+      const mrp = (showMrp && item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : 0;
       const isDiscounted = mrp > 0 && mrp > item.price;
       const cleanItemName = this.cleanReceiptText(item.name || item.productName) || 'Item';
       const cleanUnit = this.cleanReceiptText(item.unit) || 'pcs';
@@ -1868,7 +1877,7 @@ const POSManager = {
 
       <!-- Financial Totals -->
       <div style="padding-top: 3px; font-size: 11px; font-weight: 600; line-height: 1.35; padding-right: 3px;">
-        ${sale.subtotalMRP && sale.subtotalMRP > sale.grandTotal ? `
+        ${showMrp && sale.subtotalMRP && sale.subtotalMRP > sale.grandTotal ? `
           <div style="display: flex; justify-content: space-between; color: #000; font-weight: 600; padding: 1px 0;">
             <span>Subtotal (MRP Value):</span>
             <span style="text-decoration: line-through;">${formatLKR(sale.subtotalMRP)}</span>
@@ -1897,11 +1906,14 @@ const POSManager = {
           <span style="font-size: 14px; font-weight: 800;">${formatLKR(sale.grandTotal)}</span>
         </div>
 
-        ${sale.totalSavings && sale.totalSavings > 0 ? `
+        ${(() => {
+          const receiptSavings = showMrp ? Number(sale.totalSavings || 0) : Number(sale.totalDiscount || 0);
+          return receiptSavings > 0 ? `
           <div style="border: 1.5px solid #000; padding: 3px; margin: 4px 0; text-align: center; font-size: 11px; font-weight: 700; background: #fff;">
-            ** YOU SAVED: ${formatLKR(sale.totalSavings)} **
+            ** YOU SAVED: ${formatLKR(receiptSavings)} **
           </div>
-        ` : ''}
+        ` : '';
+        })()}
 
         ${paymentHtml}
       </div>
@@ -1948,6 +1960,9 @@ const POSManager = {
     );
     const receiptFooter = isLankaPOSFooter ? 'Thank you for shopping with us!' : this.cleanReceiptText(receiptFooterRaw);
     const thermalWidth = await getSetting('thermal_width', '80mm');
+    const showMrp = (typeof window.syncMrpSettingFromDb === 'function')
+      ? await syncMrpSettingFromDb()
+      : (typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true);
 
     // Generate Barcode PNG Data URL using JsBarcode
     let barcodeDataUrl = '';
@@ -1969,7 +1984,7 @@ const POSManager = {
     }
 
     this.currentReceiptSettings = {
-      storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl
+      storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl, showMrp
     };
     this.currentReceiptSale = sale;
     if (window.SMSManager) {

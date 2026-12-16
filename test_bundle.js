@@ -1243,7 +1243,8 @@ async function seedDatabaseIfEmpty() {
       { key: 'thermal_width', value: '80mm' },
       { key: 'receipt_footer', value: 'Thank you for shopping with us!' },
       { key: 'auto_print_receipt', value: false },
-      { key: 'beep_sound_enabled', value: true }
+      { key: 'beep_sound_enabled', value: true },
+      { key: 'show_mrp', value: true }
     ]);
   } else {
     const existingNameSi = await db.settings.get('store_name_si');
@@ -1718,12 +1719,73 @@ async function seedDatabaseIfEmpty() {
 }
 
 function getLocalDateStr(d) {
+  if (typeof d === 'string') {
+    const trimmed = d.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  }
   const date = d ? (d instanceof Date ? d : new Date(d)) : new Date();
-  if (isNaN(date.getTime())) return new Date().toISOString().slice(0, 10);
+  if (isNaN(date.getTime())) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function getLocalMonthStr(d) {
+  return getLocalDateStr(d).slice(0, 7);
+}
+
+// Global MRP Display Visibility State (Syncs localStorage + db.settings)
+window.showMrpEnabled = (function () {
+  try {
+    return localStorage.getItem('lankapos_show_mrp') !== 'false';
+  } catch (e) {
+    return true;
+  }
+})();
+
+function isMrpVisible() {
+  return window.showMrpEnabled !== false;
+}
+
+function _syncMrpCheckboxUI(enabled) {
+  const cb = document.getElementById('toggleShowMrpCheck');
+  if (cb) cb.checked = Boolean(enabled);
+}
+
+async function setMrpVisible(enabled) {
+  const isOn = Boolean(enabled);
+  window.showMrpEnabled = isOn;
+  try {
+    localStorage.setItem('lankapos_show_mrp', isOn ? 'true' : 'false');
+  } catch (e) {}
+  _syncMrpCheckboxUI(isOn);
+  try {
+    await setSetting('show_mrp', isOn);
+  } catch (e) {}
+  return isOn;
+}
+
+async function syncMrpSettingFromDb() {
+  try {
+    const record = await db.settings.get('show_mrp');
+    let isOn = window.showMrpEnabled !== false;
+    if (record && record.value !== undefined && record.value !== null && record.value !== '') {
+      isOn = !(record.value === false || record.value === 'false');
+      window.showMrpEnabled = isOn;
+      try {
+        localStorage.setItem('lankapos_show_mrp', isOn ? 'true' : 'false');
+      } catch (e) {}
+    }
+    _syncMrpCheckboxUI(isOn);
+    return isOn;
+  } catch (e) {
+    _syncMrpCheckboxUI(isMrpVisible());
+    return isMrpVisible();
+  }
 }
 
 async function getSetting(key, defaultValue = '') {
@@ -1748,6 +1810,11 @@ window.getSetting = getSetting;
 window.setSetting = setSetting;
 window.formatLKR = formatLKR;
 window.seedDatabaseIfEmpty = seedDatabaseIfEmpty;
+window.getLocalDateStr = getLocalDateStr;
+window.getLocalMonthStr = getLocalMonthStr;
+window.isMrpVisible = isMrpVisible;
+window.setMrpVisible = setMrpVisible;
+window.syncMrpSettingFromDb = syncMrpSettingFromDb;
 
 
 // ==================== js\auth.js ====================
@@ -3519,6 +3586,7 @@ const I18n = {
       unitLabel: 'Unit',
       costPriceLabel: 'Cost Price (LKR) *',
       markedPriceLabel: 'Marked Price / MRP (LKR) *',
+      showMrpToggle: 'Show MRP',
       retailPriceLabel: 'Retail Price (LKR) *',
       wholesalePriceLabel: 'Wholesale Price (LKR) *',
       youSaved: '🎉 You Saved:',
@@ -3814,6 +3882,7 @@ const I18n = {
       unitLabel: 'ඒකකය',
       costPriceLabel: 'ගැනුම් මිල (LKR) *',
       markedPriceLabel: 'මුද්‍රිත මිල / MRP (LKR) *',
+      showMrpToggle: 'MRP පෙන්වන්න',
       retailPriceLabel: 'සිල්ලර මිල (LKR) *',
       wholesalePriceLabel: 'තොග මිල (LKR) *',
       youSaved: '🎉 ඔබට ලැබුණු ලාභය:',
@@ -4109,6 +4178,7 @@ const I18n = {
       unitLabel: 'ඒකකය (Unit)',
       costPriceLabel: 'ගැනුම් මිල (Cost Price - LKR) *',
       markedPriceLabel: 'මුද්‍රිත මිල (Marked Price / MRP - LKR) *',
+      showMrpToggle: 'Show MRP (MRP පෙන්වන්න)',
       retailPriceLabel: 'සිල්ලර මිල (Retail Price - LKR) *',
       wholesalePriceLabel: 'තොග මිල (Wholesale Price - LKR) *',
       youSaved: '🎉 ඔබට ලැබුණු ලාභය (You Saved):',
@@ -6191,6 +6261,9 @@ const POSManager = {
 
   async init() {
     this.taxRate = Number(await getSetting('tax_rate', 0)) || 0;
+    if (typeof window.syncMrpSettingFromDb === 'function') {
+      await syncMrpSettingFromDb();
+    }
     this.renderCart();
     this.updatePricingModeUI();
     this.handleWindowResize();
@@ -6741,12 +6814,13 @@ const POSManager = {
   },
 
   calculateTotals() {
+    const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
     let subtotalMRP = 0;
     let subtotal = 0;
     let totalItemDiscounts = 0;
 
     this.cart.forEach(item => {
-      const mrp = (item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : Number(item.price);
+      const mrp = (showMrp && item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : Number(item.price);
       subtotalMRP += (mrp * item.qty);
       subtotal += (item.price * item.qty);
       totalItemDiscounts += (item.itemDiscountAmount || 0);
@@ -6809,8 +6883,9 @@ const POSManager = {
       if (emptyState) emptyState.classList.remove('hidden');
     } else {
       if (emptyState) emptyState.classList.add('hidden');
+      const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
       cartContainer.innerHTML = this.cart.map((item, index) => {
-        const mrp = Number(item.markedPrice) || Number(item.retailPrice) || Number(item.price);
+        const mrp = showMrp ? (Number(item.markedPrice) || Number(item.retailPrice) || Number(item.price)) : Number(item.price);
         const itemSaving = ((mrp - item.price) * item.qty) + (item.itemDiscountAmount || 0);
         // Profit calculation: (selling price - cost price) × qty
         const costPrice = Number(item.costPrice) || 0;
@@ -6859,7 +6934,7 @@ const POSManager = {
                               if(event.key==='Escape'){ POSManager.renderCart(); POSManager.focusSearchInput(); }"
                    onblur="POSManager.updateItemPriceInline(${index}, this.value)" />
             <div class="text-[10px] text-slate-500 font-mono">per ${item.unit}</div>
-            ${mrp > item.price ? `
+            ${showMrp && mrp > item.price ? `
               <div class="text-[9px] text-slate-500 line-through font-mono">MRP ${formatLKR(mrp)}</div>
             ` : ''}
             <div class="text-[9px] font-mono font-bold ${profitColor}" title="Profit per line">P: ${profitLabel}</div>
@@ -7866,8 +7941,12 @@ const POSManager = {
     const cleanCashier = this.cleanReceiptText(sale.cashierName) || 'Cashier';
     const cleanCustomer = this.cleanReceiptText(sale.customerName) || 'Walk-in Customer';
 
+    const showMrp = (settings && settings.showMrp !== undefined)
+      ? Boolean(settings.showMrp)
+      : (typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true);
+
     const itemsRows = (sale.items || []).map((item, idx) => {
-      const mrp = (item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : 0;
+      const mrp = (showMrp && item.markedPrice !== undefined && item.markedPrice !== null && Number(item.markedPrice) > 0) ? Number(item.markedPrice) : 0;
       const isDiscounted = mrp > 0 && mrp > item.price;
       const cleanItemName = this.cleanReceiptText(item.name || item.productName) || 'Item';
       const cleanUnit = this.cleanReceiptText(item.unit) || 'pcs';
@@ -8037,7 +8116,7 @@ const POSManager = {
 
       <!-- Financial Totals -->
       <div style="padding-top: 3px; font-size: 11px; font-weight: 600; line-height: 1.35; padding-right: 3px;">
-        ${sale.subtotalMRP && sale.subtotalMRP > sale.grandTotal ? `
+        ${showMrp && sale.subtotalMRP && sale.subtotalMRP > sale.grandTotal ? `
           <div style="display: flex; justify-content: space-between; color: #000; font-weight: 600; padding: 1px 0;">
             <span>Subtotal (MRP Value):</span>
             <span style="text-decoration: line-through;">${formatLKR(sale.subtotalMRP)}</span>
@@ -8066,11 +8145,14 @@ const POSManager = {
           <span style="font-size: 14px; font-weight: 800;">${formatLKR(sale.grandTotal)}</span>
         </div>
 
-        ${sale.totalSavings && sale.totalSavings > 0 ? `
+        ${(() => {
+          const receiptSavings = showMrp ? Number(sale.totalSavings || 0) : Number(sale.totalDiscount || 0);
+          return receiptSavings > 0 ? `
           <div style="border: 1.5px solid #000; padding: 3px; margin: 4px 0; text-align: center; font-size: 11px; font-weight: 700; background: #fff;">
-            ** YOU SAVED: ${formatLKR(sale.totalSavings)} **
+            ** YOU SAVED: ${formatLKR(receiptSavings)} **
           </div>
-        ` : ''}
+        ` : '';
+        })()}
 
         ${paymentHtml}
       </div>
@@ -8117,6 +8199,9 @@ const POSManager = {
     );
     const receiptFooter = isLankaPOSFooter ? 'Thank you for shopping with us!' : this.cleanReceiptText(receiptFooterRaw);
     const thermalWidth = await getSetting('thermal_width', '80mm');
+    const showMrp = (typeof window.syncMrpSettingFromDb === 'function')
+      ? await syncMrpSettingFromDb()
+      : (typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true);
 
     // Generate Barcode PNG Data URL using JsBarcode
     let barcodeDataUrl = '';
@@ -8138,7 +8223,7 @@ const POSManager = {
     }
 
     this.currentReceiptSettings = {
-      storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl
+      storeLogo, storeName, storeBranch, storeAddress, storePhone, storeVat, receiptFooter, thermalWidth, barcodeDataUrl, showMrp
     };
     this.currentReceiptSale = sale;
     if (window.SMSManager) {
@@ -8794,10 +8879,25 @@ const InventoryManager = {
   selectedProductForSticker: null,
 
   async init() {
+    if (typeof window.syncMrpSettingFromDb === 'function') {
+      await syncMrpSettingFromDb();
+    }
     await this.renderInventoryTable();
     await this.renderValuationCards();
     await this.populateCategoryDropdown();
     await this.populateSupplierDropdown();
+  },
+
+  async toggleShowMrp(enabled) {
+    const isOn = Boolean(enabled);
+    if (typeof window.setMrpVisible === 'function') {
+      await setMrpVisible(isOn);
+    }
+    await this.renderInventoryTable();
+    if (window.POSManager) {
+      POSManager.renderCart();
+      await POSManager.renderProductGrid();
+    }
   },
 
   async populateCategoryDropdown() {
@@ -8923,6 +9023,8 @@ const InventoryManager = {
       return;
     }
 
+    const showMrp = typeof window.isMrpVisible === 'function' ? window.isMrpVisible() : true;
+
     tableBody.innerHTML = products.map(p => {
       const isOut = p.currentStock <= 0;
       const minThreshold = Number(p.minStock) || 0;
@@ -8945,7 +9047,7 @@ const InventoryManager = {
           </td>
           <td class="p-3 text-slate-300">${p.category || '-'}</td>
           <td class="p-3 text-right font-mono">
-            ${Number(p.markedPrice || 0) > 0 ? `<div class="font-bold text-emerald-400 text-xs">MRP: ${formatLKR(p.markedPrice)}</div>` : ''}
+            ${showMrp && Number(p.markedPrice || 0) > 0 ? `<div class="font-bold text-emerald-400 text-xs">MRP: ${formatLKR(p.markedPrice)}</div>` : ''}
             <div class="font-bold text-sky-400 text-xs">${I18n.t('retailTag')}: ${formatLKR(p.sellingPrice)}</div>
             <div class="font-bold text-amber-300 text-xs">${I18n.t('wholesaleTag')}: ${formatLKR(p.wholesalePrice || p.sellingPrice)}</div>
             <div class="text-slate-500 text-[10px]">Cost: ${formatLKR(p.costPrice)}</div>
@@ -14825,6 +14927,10 @@ window.SchoolCreditManager = SchoolCreditManager;
 
 const ExpenseManager = {
   currentCategoryFilter: 'all',
+  viewMode: 'day', // 'day', 'month', 'all'
+  selectedDate: null,
+  selectedMonth: null,
+  lastKnownToday: null,
 
   defaultCategories: [
     'Staff Salary - Daily (දෛනික වැටුප්)',
@@ -14840,11 +14946,137 @@ const ExpenseManager = {
     'Other Expenses (වෙනත් වියදම්)'
   ],
 
+  getDateStr(d) {
+    if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') {
+      return getLocalDateStr(d);
+    }
+    const dateObj = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return typeof d === 'string' ? d.slice(0, 10) : '';
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  },
+
   async init() {
+    const todayStr = this.getDateStr(new Date());
+    const currentMonthStr = todayStr.slice(0, 7);
+
+    // Automatic daily reset on first load or when a new calendar day starts
+    if (!this.lastKnownToday || this.lastKnownToday !== todayStr) {
+      this.lastKnownToday = todayStr;
+      this.selectedDate = todayStr;
+      this.selectedMonth = currentMonthStr;
+    } else {
+      if (!this.selectedDate) this.selectedDate = todayStr;
+      if (!this.selectedMonth) this.selectedMonth = currentMonthStr;
+    }
+
+    this.syncFilterUI();
     await this.populateCategoryDropdown();
     await this.renderCategoryFilterBar();
     await this.renderExpensesTable();
     await this.renderExpenseSummary();
+  },
+
+  resetForNewDay(newDateStr, shouldRender = true) {
+    const todayStr = newDateStr || this.getDateStr(new Date());
+    this.lastKnownToday = todayStr;
+    this.selectedDate = todayStr;
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterUI();
+    if (shouldRender) {
+      this.renderExpensesTable();
+      this.renderExpenseSummary();
+    }
+  },
+
+  syncFilterUI() {
+    const dateInput = document.getElementById('expenseDateFilterInput');
+    if (dateInput && this.selectedDate) dateInput.value = this.selectedDate;
+
+    const monthInput = document.getElementById('expenseMonthFilterInput');
+    if (monthInput && this.selectedMonth) monthInput.value = this.selectedMonth;
+
+    const btnDay = document.getElementById('expModeDayBtn');
+    const btnMonth = document.getElementById('expModeMonthBtn');
+    const btnAll = document.getElementById('expModeAllBtn');
+    const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-sky-600 text-white shadow';
+    const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+
+    if (btnDay) btnDay.className = this.viewMode === 'day' ? activeCls : inactiveCls;
+    if (btnMonth) btnMonth.className = this.viewMode === 'month' ? 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-amber-600 text-white shadow' : inactiveCls;
+    if (btnAll) btnAll.className = this.viewMode === 'all' ? activeCls : inactiveCls;
+  },
+
+  async setViewMode(mode) {
+    this.viewMode = (mode === 'month' || mode === 'all') ? mode : 'day';
+    const todayStr = this.getDateStr(new Date());
+    if (!this.selectedDate) this.selectedDate = todayStr;
+    if (!this.selectedMonth) this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterUI();
+    await this.renderExpensesTable();
+    await this.renderExpenseSummary();
+  },
+
+  async setDateToToday() {
+    const todayStr = this.getDateStr(new Date());
+    this.lastKnownToday = todayStr;
+    this.viewMode = 'day';
+    this.selectedDate = todayStr;
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterUI();
+    await this.renderExpensesTable();
+    await this.renderExpenseSummary();
+  },
+
+  async onDateFilterChange(val) {
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'day';
+    this.selectedDate = val || todayStr;
+    this.selectedMonth = this.selectedDate.slice(0, 7);
+    this.syncFilterUI();
+    await this.renderExpensesTable();
+    await this.renderExpenseSummary();
+  },
+
+  async setMonthToCurrent() {
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'month';
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterUI();
+    await this.renderExpensesTable();
+    await this.renderExpenseSummary();
+  },
+
+  async onMonthFilterChange(val) {
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'month';
+    this.selectedMonth = val || todayStr.slice(0, 7);
+    this.syncFilterUI();
+    await this.renderExpensesTable();
+    await this.renderExpenseSummary();
+  },
+
+  async jumpToDay(dateStr) {
+    if (!dateStr) return;
+    await this.onDateFilterChange(dateStr);
+  },
+
+  _getFilteredExpenses(allCleanExpenses) {
+    const todayStr = this.getDateStr(new Date());
+    const activeDate = this.selectedDate || todayStr;
+    const activeMonth = this.selectedMonth || activeDate.slice(0, 7);
+
+    let list = allCleanExpenses;
+    if (this.viewMode === 'day') {
+      list = list.filter(e => this.getDateStr(e.date || e.timestamp) === activeDate);
+    } else if (this.viewMode === 'month') {
+      list = list.filter(e => this.getDateStr(e.date || e.timestamp).startsWith(activeMonth));
+    }
+
+    if (this.currentCategoryFilter !== 'all') {
+      list = list.filter(e => e.category === this.currentCategoryFilter);
+    }
+    return list;
   },
 
   async getCategories() {
@@ -14960,17 +15192,144 @@ const ExpenseManager = {
     // Strictly isolate: Farmers liabilities are never in operational expenses
     expenses = expenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
 
-    let total = 0;
-    const catMap = {};
+    const todayStr = this.getDateStr(new Date());
+    if (this.lastKnownToday && this.lastKnownToday !== todayStr) {
+      this.lastKnownToday = todayStr;
+      this.selectedDate = todayStr;
+      this.selectedMonth = todayStr.slice(0, 7);
+    }
+    const activeDate = this.selectedDate || todayStr;
+    const activeMonth = this.selectedMonth || activeDate.slice(0, 7);
 
-    expenses.forEach(e => {
+    // 1. Selected Day / Today Expenses (resets daily)
+    const dayExpenses = expenses.filter(e => this.getDateStr(e.date || e.timestamp) === activeDate);
+    const dayTotal = dayExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+    // 2. Selected Month Complete Expenses
+    const monthExpenses = expenses.filter(e => this.getDateStr(e.date || e.timestamp).startsWith(activeMonth));
+    const monthTotal = monthExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+    // 3. Active View (Day / Month / All + Category) Total
+    const activeList = this._getFilteredExpenses(expenses);
+    const activeTotal = activeList.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+    const setEl = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+
+    setEl('expenseDayCardTitle', activeDate === todayStr ? `📅 Today's Expenses (අද වියදම්)` : `📅 Expenses (${activeDate})`);
+    setEl('expenseDayTotalDisplay', formatLKR(dayTotal));
+    setEl('expenseDayCountDisplay', `${dayExpenses.length} entries`);
+
+    setEl('expenseMonthLabelDisplay', activeMonth);
+    setEl('expenseMonthTotalDisplay', formatLKR(monthTotal));
+
+    setEl('expenseTotalDisplay', formatLKR(activeTotal));
+    setEl('expenseActiveCountDisplay', `${activeList.length} entries`);
+
+    const periodBadge = document.getElementById('expenseActivePeriodBadge');
+    const periodLabel = document.getElementById('expenseActivePeriodLabel');
+    if (this.viewMode === 'month') {
+      if (periodBadge) {
+        periodBadge.textContent = `📆 MONTH: ${activeMonth}`;
+        periodBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-800';
+      }
+      if (periodLabel) periodLabel.textContent = `Month ${activeMonth} • Category: ${this.currentCategoryFilter === 'all' ? 'All' : this.currentCategoryFilter}`;
+    } else if (this.viewMode === 'all') {
+      if (periodBadge) {
+        periodBadge.textContent = `🌐 ALL TIME`;
+        periodBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-800';
+      }
+      if (periodLabel) periodLabel.textContent = `All Dates • Category: ${this.currentCategoryFilter === 'all' ? 'All' : this.currentCategoryFilter}`;
+    } else {
+      if (periodBadge) {
+        periodBadge.textContent = activeDate === todayStr ? `📅 TODAY (${todayStr})` : `📅 DATE: ${activeDate}`;
+        periodBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-sky-950 text-sky-300 border border-sky-800';
+      }
+      if (periodLabel) periodLabel.textContent = `Date ${activeDate} • Category: ${this.currentCategoryFilter === 'all' ? 'All' : this.currentCategoryFilter}`;
+    }
+
+    this.renderMonthlySummaryPanel(monthExpenses, activeMonth, monthTotal);
+  },
+
+  renderMonthlySummaryPanel(monthExpenses, monthStr, monthTotal) {
+    const panel = document.getElementById('expenseMonthlySummaryPanel');
+    if (!panel) return;
+
+    if (this.viewMode !== 'month') {
+      panel.classList.add('hidden');
+      panel.innerHTML = '';
+      return;
+    }
+
+    panel.classList.remove('hidden');
+
+    const catMap = {};
+    const dayMap = {};
+    monthExpenses.forEach(e => {
       const amt = Number(e.amount) || 0;
-      total += amt;
-      catMap[e.category] = (catMap[e.category] || 0) + amt;
+      const cat = e.category || 'Other Expenses';
+      const dStr = this.getDateStr(e.date || e.timestamp);
+      catMap[cat] = (catMap[cat] || 0) + amt;
+      if (dStr) {
+        if (!dayMap[dStr]) dayMap[dStr] = { date: dStr, count: 0, total: 0 };
+        dayMap[dStr].count += 1;
+        dayMap[dStr].total += amt;
+      }
     });
 
-    const totalEl = document.getElementById('expenseTotalDisplay');
-    if (totalEl) totalEl.textContent = formatLKR(total);
+    const sortedCats = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+    const sortedDays = Object.values(dayMap).sort((a, b) => b.date.localeCompare(a.date));
+
+    panel.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <!-- Category Breakdown -->
+        <div class="p-4 bg-slate-900 border border-amber-800/40 rounded-2xl">
+          <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
+            <h4 class="text-xs font-extrabold text-amber-300 uppercase">📊 ${monthStr} වියදම් වර්ග අනුව (By Category)</h4>
+            <span class="font-mono font-black text-rose-400 text-xs">${formatLKR(monthTotal)}</span>
+          </div>
+          <div class="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+            ${sortedCats.length === 0 ? `<div class="text-xs text-slate-500 py-4 text-center">මෙම මාසයේ වියදම් නැත.</div>` :
+              sortedCats.map(([cat, amt]) => {
+                const pct = monthTotal > 0 ? ((amt / monthTotal) * 100).toFixed(1) : 0;
+                return `
+                  <div class="flex items-center justify-between text-xs p-2 bg-slate-950/60 rounded-xl border border-slate-800/80">
+                    <span class="text-slate-200 font-semibold truncate pr-2">${cat}</span>
+                    <span class="font-mono font-bold text-rose-400 shrink-0">${formatLKR(amt)} <span class="text-[10px] text-slate-500">(${pct}%)</span></span>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        </div>
+
+        <!-- Day-by-Day Breakdown -->
+        <div class="p-4 bg-slate-900 border border-slate-800 rounded-2xl">
+          <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
+            <h4 class="text-xs font-extrabold text-sky-300 uppercase">📅 ${monthStr} දෛනික වියදම් සාරාංශය (Day-by-Day)</h4>
+            <span class="text-[11px] text-slate-400">${sortedDays.length} days</span>
+          </div>
+          <div class="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+            ${sortedDays.length === 0 ? `<div class="text-xs text-slate-500 py-4 text-center">මෙම මාසයේ වියදම් නැත.</div>` :
+              sortedDays.map(d => `
+                <div class="flex items-center justify-between text-xs p-2 bg-slate-950/60 rounded-xl border border-slate-800/80">
+                  <div>
+                    <span class="font-mono font-bold text-slate-200">${d.date}</span>
+                    <span class="text-[10px] text-slate-500 ml-1.5">(${d.count} items)</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono font-bold text-rose-400">${formatLKR(d.total)}</span>
+                    <button onclick="ExpenseManager.jumpToDay('${d.date}')" class="px-2 py-0.5 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded text-[10px] font-bold transition">
+                      View &rarr;
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
   },
 
   async renderExpensesTable() {
@@ -14980,19 +15339,21 @@ const ExpenseManager = {
     let expenses = await db.expenses.reverse().toArray();
     // Strictly isolate: Farmers liabilities are never in operational expenses
     expenses = expenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
-
-    if (this.currentCategoryFilter !== 'all') {
-      expenses = expenses.filter(e => e.category === this.currentCategoryFilter);
-    }
+    expenses = this._getFilteredExpenses(expenses);
 
     if (expenses.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">වියදම් සටහන් කර නැත (No expenses recorded yet).</td></tr>`;
+      const emptyMsg = this.viewMode === 'day'
+        ? `${this.selectedDate || 'අද'} දින සඳහා වියදම් සටහන් කර නැත (No expenses recorded for this date).`
+        : (this.viewMode === 'month'
+          ? `${this.selectedMonth || ''} මාසය සඳහා වියදම් සටහන් කර නැත (No expenses recorded for this month).`
+          : 'වියදම් සටහන් කර නැත (No expenses recorded yet).');
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">${emptyMsg}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = expenses.map(e => `
       <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs transition">
-        <td class="p-3 font-mono text-slate-400">${e.date}</td>
+        <td class="p-3 font-mono text-slate-400">${this.getDateStr(e.date || e.timestamp)}</td>
         <td class="p-3 font-semibold text-slate-100">${e.title}</td>
         <td class="p-3">
           <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-sky-300 border border-slate-700">
@@ -15014,7 +15375,9 @@ const ExpenseManager = {
     const form = document.getElementById('expenseForm');
     if (form) form.reset();
     const dateInput = document.getElementById('expenseDateInput');
-    if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+    if (dateInput) {
+      dateInput.value = (this.viewMode === 'day' && this.selectedDate) ? this.selectedDate : this.getDateStr(new Date());
+    }
     await this.populateCategoryDropdown();
     document.getElementById('expenseModal')?.classList.remove('hidden');
   },
@@ -15024,7 +15387,7 @@ const ExpenseManager = {
     const title = document.getElementById('expenseTitleInput')?.value.trim();
     let category = document.getElementById('expenseCategoryInput')?.value;
     const amount = parseFloat(document.getElementById('expenseAmountInput')?.value) || 0;
-    const date = document.getElementById('expenseDateInput')?.value || new Date().toISOString().slice(0, 10);
+    const date = document.getElementById('expenseDateInput')?.value || this.getDateStr(new Date());
     const notes = document.getElementById('expenseNotesInput')?.value.trim() || '';
 
     if (!amount || amount <= 0) {
@@ -15046,10 +15409,21 @@ const ExpenseManager = {
       timestamp: new Date().toISOString()
     });
 
+    if (this.viewMode === 'day') {
+      this.selectedDate = date;
+      this.selectedMonth = date.slice(0, 7);
+    } else if (this.viewMode === 'month') {
+      this.selectedMonth = date.slice(0, 7);
+    }
+    this.syncFilterUI();
+
     document.getElementById('expenseModal')?.classList.add('hidden');
     await this.renderCategoryFilterBar();
     await this.renderExpensesTable();
     await this.renderExpenseSummary();
+    if (window.DashboardManager) {
+      DashboardManager.renderDashboard().catch(() => {});
+    }
     if (window.SoundManager) SoundManager.playSuccessChime();
   },
 
@@ -15058,6 +15432,9 @@ const ExpenseManager = {
       await db.expenses.delete(id);
       await this.renderExpensesTable();
       await this.renderExpenseSummary();
+      if (window.DashboardManager) {
+        DashboardManager.renderDashboard().catch(() => {});
+      }
     }
   }
 };
@@ -15074,8 +15451,21 @@ window.ExpenseManager = ExpenseManager;
 const ShiftManager = {
   activeShift: null,
 
+  getDateStr(d) {
+    if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') return getLocalDateStr(d);
+    const dateObj = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return typeof d === 'string' ? d.slice(0, 10) : '';
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  },
+
   async init() {
     await this.checkActiveShift();
+    this.initCashFlowForm();
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter && !monthFilter.value) {
+      monthFilter.value = this.getDateStr(new Date()).slice(0, 7);
+    }
     await this.renderShiftsHistory();
   },
 
@@ -15104,6 +15494,7 @@ const ShiftManager = {
     const shiftViewCard = document.getElementById('activeShiftDetailsCard');
 
     if (this.activeShift) {
+      this._syncCashFlowActiveShiftToggle();
       if (statusPill) {
         statusPill.innerHTML = `
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -15145,6 +15536,7 @@ const ShiftManager = {
         `;
       }
     } else {
+      this._syncCashFlowActiveShiftToggle();
       if (statusPill) {
         statusPill.innerHTML = `
           <span class="w-2 h-2 rounded-full bg-rose-400"></span>
@@ -15358,31 +15750,409 @@ const ShiftManager = {
     const tbody = document.getElementById('shiftsHistoryTableBody');
     if (!tbody) return;
 
-    const shifts = await db.shifts.reverse().toArray();
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter')?.value || '';
+    let shifts = await db.shifts.reverse().toArray();
+
+    if (monthFilter) {
+      shifts = shifts.filter(s => {
+        const dStr = s.date || this.getDateStr(s.startTime || s.endTime);
+        return dStr && dStr.startsWith(monthFilter);
+      });
+    }
+
+    // Monthly Cash-Flow P&L summary banner
+    const summaryEl = document.getElementById('shiftCashFlowMonthSummary');
+    if (summaryEl) {
+      const cfEntries = shifts.filter(s => s.entryType === 'cashflow');
+      const cfSales = cfEntries.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+      const cfOutflows = cfEntries.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+      const cfProfit = cfEntries.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+      const scopeTxt = monthFilter ? `Month ${monthFilter}` : 'All Time';
+      summaryEl.innerHTML = cfEntries.length > 0
+        ? `🧮 <strong>${scopeTxt} Cash-Flow P&amp;L (${cfEntries.length} days):</strong> Est. Sales <strong class="text-sky-400 font-mono">${formatLKR(cfSales)}</strong> &bull; Outflows <strong class="text-rose-400 font-mono">${formatLKR(cfOutflows)}</strong> &bull; Net P&amp;L <strong class="${cfProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-mono">${cfProfit >= 0 ? '+' : ''}${formatLKR(cfProfit)}</strong>`
+        : `${scopeTxt}: ${shifts.length} shift records`;
+    }
+
     if (shifts.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">No shift history found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400">No shift or cash-flow closing records found for this period.</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = shifts.map(s => `
-      <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
-        <td class="p-3 font-mono font-bold text-sky-400">#${s.id}</td>
-        <td class="p-3 font-semibold text-slate-100">${s.cashierName}</td>
-        <td class="p-3 font-mono text-slate-400">${new Date(s.startTime).toLocaleDateString()} ${new Date(s.startTime).toLocaleTimeString()}</td>
-        <td class="p-3 font-mono text-right">${formatLKR(s.startingFloat)}</td>
-        <td class="p-3 font-mono text-right text-emerald-400 font-bold">${formatLKR((s.cashSales || 0) + (s.cardSales || 0))}</td>
-        <td class="p-3 font-mono text-right font-bold ${(s.variance || 0) < 0 ? 'text-rose-400' : (s.variance || 0) > 0 ? 'text-sky-400' : 'text-slate-300'}">
-          ${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}
-        </td>
-        <td class="p-3 text-center">
-          <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${
-            s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'
-          }">
-            ${(s.status || 'closed').toUpperCase()}
-          </span>
-        </td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = shifts.map(s => {
+      if (s.entryType === 'cashflow') {
+        const profit = Number(s.netCashProfit) || 0;
+        const isProfit = profit >= 0;
+        return `
+          <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs bg-amber-950/10">
+            <td class="p-3">
+              <div class="font-mono font-bold text-amber-400">#${s.id}</div>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-700">CASH-FLOW P&amp;L</span>
+            </td>
+            <td class="p-3">
+              <div class="font-semibold text-slate-100">${s.cashierName || 'Staff'}</div>
+              <div class="font-mono text-[11px] text-slate-400">${s.date || this.getDateStr(s.startTime)}</div>
+              ${s.notes ? `<div class="text-[10px] text-slate-500 truncate max-w-[180px]">${s.notes}</div>` : ''}
+            </td>
+            <td class="p-3 font-mono text-right text-slate-300">${formatLKR(s.openingBalance || s.startingFloat || 0)}</td>
+            <td class="p-3 font-mono text-right text-rose-400 font-bold" title="Market: ${formatLKR(s.marketPurchases || 0)} | Supplier: ${formatLKR(s.supplierCreditPaid || 0)} | Salary: ${formatLKR(s.salariesPaid || 0)} | Exp: ${formatLKR(s.otherExpenses || 0)}">
+              ${formatLKR(s.totalOutflows || 0)}
+            </td>
+            <td class="p-3 font-mono text-right text-sky-400 font-bold">${formatLKR(s.impliedSales || 0)}</td>
+            <td class="p-3 font-mono text-right text-slate-100 font-bold">${formatLKR(s.closingHandCash || s.actualCash || 0)}</td>
+            <td class="p-3 font-mono text-right font-black ${isProfit ? 'text-emerald-400' : 'text-rose-400'}">
+              ${isProfit ? '+' : ''}${formatLKR(profit)}
+              <div class="text-[9px] font-sans font-bold">${isProfit ? 'PROFIT (ලාභය)' : 'LOSS (අලාභය)'}</div>
+            </td>
+            <td class="p-3 text-center whitespace-nowrap space-x-1">
+              <button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Print Cash-Flow Slip">🖨️</button>
+              <button onclick="ShiftManager.deleteCashFlowEntry(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition" title="Delete Entry">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }
+
+      const posTotalSales = (s.cashSales || 0) + (s.cardSales || 0) + (s.bankSales || 0) + (s.creditSales || 0);
+      return `
+        <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
+          <td class="p-3">
+            <div class="font-mono font-bold text-sky-400">#${s.id}</div>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'}">${(s.status || 'closed').toUpperCase()}</span>
+          </td>
+          <td class="p-3">
+            <div class="font-semibold text-slate-100">${s.cashierName || 'Cashier'}</div>
+            <div class="font-mono text-[11px] text-slate-400">${new Date(s.startTime).toLocaleDateString()} ${new Date(s.startTime).toLocaleTimeString()}</div>
+          </td>
+          <td class="p-3 font-mono text-right">${formatLKR(s.startingFloat)}</td>
+          <td class="p-3 font-mono text-right text-slate-400">${s.salesCount || 0} bills</td>
+          <td class="p-3 font-mono text-right text-emerald-400 font-bold">${formatLKR(posTotalSales)}</td>
+          <td class="p-3 font-mono text-right text-slate-200">${s.status === 'closed' ? formatLKR(s.actualCash || 0) : '-'}</td>
+          <td class="p-3 font-mono text-right font-bold ${(s.variance || 0) < 0 ? 'text-rose-400' : (s.variance || 0) > 0 ? 'text-sky-400' : 'text-slate-300'}">
+            ${s.status === 'closed' ? `${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}` : 'Open'}
+          </td>
+          <td class="p-3 text-center whitespace-nowrap">
+            ${s.status === 'closed' ? `<button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Reprint Z-Report">🖨️</button>` : `<button onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold">Close</button>`}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  },
+
+  clearHistoryMonthFilter() {
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter) monthFilter.value = '';
+    this.renderShiftsHistory();
+  },
+
+  _syncCashFlowActiveShiftToggle() {
+    const wrapper = document.getElementById('cfAlsoCloseShiftWrapper');
+    const txt = document.getElementById('cfAlsoCloseActiveShiftText');
+    if (!wrapper) return;
+    if (this.activeShift) {
+      wrapper.classList.remove('hidden');
+      if (txt) txt.textContent = `Also close current Open Shift #${this.activeShift.id} (Float: ${formatLKR(this.activeShift.startingFloat || 0)})`;
+    } else {
+      wrapper.classList.add('hidden');
+    }
+  },
+
+  initCashFlowForm() {
+    const dateInput = document.getElementById('cfDateInput');
+    if (dateInput && !dateInput.value) {
+      dateInput.value = this.getDateStr(new Date());
+    }
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && (!openInput.value || Number(openInput.value) === 0) && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+    this._syncCashFlowActiveShiftToggle();
+    this.recalculateCashFlow();
+  },
+
+  openCashFlowPanel() {
+    this.initCashFlowForm();
+    const panel = document.getElementById('cashFlowClosingPanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const openInput = document.getElementById('cfOpeningCashInput');
+    const closeInput = document.getElementById('cfClosingHandCashInput');
+    if (openInput && (!openInput.value || Number(openInput.value) === 0)) {
+      openInput.focus();
+    } else if (closeInput) {
+      closeInput.focus();
+    }
+  },
+
+  resetCashFlowForm() {
+    const form = document.getElementById('cashFlowClosingForm');
+    if (form) form.reset();
+    const dateInput = document.getElementById('cfDateInput');
+    if (dateInput) dateInput.value = this.getDateStr(new Date());
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+    this._syncCashFlowActiveShiftToggle();
+    this.recalculateCashFlow();
+  },
+
+  async autoFillCashFlowFromDay() {
+    const dateStr = document.getElementById('cfDateInput')?.value || this.getDateStr(new Date());
+
+    // 1. Opening balance from open shift if present
+    const openInput = document.getElementById('cfOpeningCashInput');
+    if (openInput && this.activeShift) {
+      openInput.value = Number(this.activeShift.startingFloat || 0);
+    }
+
+    // 2. Pull expenses logged on that date (split salaries vs other expenses)
+    let salaries = 0;
+    let otherExp = 0;
+    try {
+      const allExp = await db.expenses.toArray();
+      allExp.forEach(e => {
+        if (e.category && e.category.toLowerCase().includes('farmer')) return;
+        if (this.getDateStr(e.date || e.timestamp) !== dateStr) return;
+        const cat = (e.category || '').toLowerCase();
+        const amt = Number(e.amount) || 0;
+        if (cat.includes('salary') || cat.includes('wage') || cat.includes('වැටුප්')) {
+          salaries += amt;
+        } else {
+          otherExp += amt;
+        }
+      });
+    } catch (e) {}
+
+    // 3. Pull GRN cash paid purchases on that date (if any)
+    let marketPaid = 0;
+    try {
+      const allPurchases = await db.purchases.toArray();
+      allPurchases.forEach(p => {
+        if (this.getDateStr(p.date || p.timestamp) !== dateStr) return;
+        marketPaid += Number(p.paidAmount) || 0;
+      });
+    } catch (e) {}
+
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v > 0 ? v.toFixed(2) : '';
+    };
+    setVal('cfSalariesPaidInput', salaries);
+    setVal('cfOtherExpensesInput', otherExp);
+    if (marketPaid > 0) setVal('cfMarketPurchasesInput', marketPaid);
+
+    this.recalculateCashFlow();
+    if (window.SoundManager) SoundManager.playScanBeep();
+  },
+
+  _readCashFlowInputs() {
+    const num = (id) => parseFloat(document.getElementById(id)?.value) || 0;
+    const date = document.getElementById('cfDateInput')?.value || this.getDateStr(new Date());
+    const openingBalance = num('cfOpeningCashInput');
+    const marketPurchases = num('cfMarketPurchasesInput');
+    const supplierCreditPaid = num('cfSupplierBillsPaidInput');
+    const salariesPaid = num('cfSalariesPaidInput');
+    const otherExpenses = num('cfOtherExpensesInput');
+    const nonCashReceived = num('cfNonCashReceivedInput');
+    const ownerDrawings = num('cfOwnerDrawingsInput');
+    const closingHandCash = num('cfClosingHandCashInput');
+    const notes = document.getElementById('cfNotesInput')?.value.trim() || '';
+
+    const totalOutflows = marketPurchases + supplierCreditPaid + salariesPaid + otherExpenses;
+    const impliedSales = (closingHandCash + nonCashReceived + ownerDrawings + totalOutflows) - openingBalance;
+    const netCashProfit = (closingHandCash + nonCashReceived + ownerDrawings) - openingBalance;
+    const operatingExclDebt = netCashProfit + supplierCreditPaid;
+
+    return {
+      date,
+      openingBalance,
+      marketPurchases,
+      supplierCreditPaid,
+      salariesPaid,
+      otherExpenses,
+      nonCashReceived,
+      ownerDrawings,
+      closingHandCash,
+      notes,
+      totalOutflows,
+      impliedSales,
+      netCashProfit,
+      operatingExclDebt
+    };
+  },
+
+  recalculateCashFlow() {
+    const data = this._readCashFlowInputs();
+    const elOut = document.getElementById('cfPreviewOutflows');
+    const elSales = document.getElementById('cfPreviewImpliedSales');
+    const elProfit = document.getElementById('cfPreviewNetProfit');
+    const elCard = document.getElementById('cfPreviewProfitCard');
+    const elLabel = document.getElementById('cfPreviewProfitLabel');
+    const elNote = document.getElementById('cfPreviewOperatingNote');
+
+    if (elOut) elOut.textContent = formatLKR(data.totalOutflows);
+    if (elSales) elSales.textContent = formatLKR(Math.max(0, data.impliedSales));
+
+    const isProfit = data.netCashProfit >= 0;
+    if (elProfit) {
+      elProfit.textContent = `${isProfit ? '+' : ''}${formatLKR(data.netCashProfit)}`;
+      elProfit.className = `text-xl font-black font-mono mt-1 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`;
+    }
+    if (elCard) {
+      elCard.className = isProfit
+        ? 'p-3.5 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl flex flex-col justify-center'
+        : 'p-3.5 bg-rose-950/30 border border-rose-700/60 rounded-2xl flex flex-col justify-center';
+    }
+    if (elLabel) {
+      elLabel.innerHTML = isProfit
+        ? '📈 දවසේ මුදල් ලාභය (Net Profit / Surplus)'
+        : '📉 දවසේ මුදල් අලාභය (Net Loss / Deficit)';
+      elLabel.className = `text-[11px] font-extrabold ${isProfit ? 'text-emerald-300' : 'text-rose-300'}`;
+    }
+    if (elNote) {
+      if (data.supplierCreditPaid > 0) {
+        elNote.textContent = `පැරණි ණය ගෙවීම් හැර ලාභය: ${data.operatingExclDebt >= 0 ? '+' : ''}${formatLKR(data.operatingExclDebt)}`;
+      } else {
+        elNote.textContent = '(Closing + Card + Drawings) - Opening';
+      }
+    }
+  },
+
+  async saveCashFlowClosing(event) {
+    if (event) event.preventDefault();
+    const user = AuthManager.currentUser || { id: 1, fullName: 'Super Admin' };
+    const cf = this._readCashFlowInputs();
+
+    const record = {
+      entryType: 'cashflow',
+      date: cf.date,
+      cashierId: user.id,
+      cashierName: user.fullName || user.username || 'Staff',
+      startTime: new Date().toISOString(),
+      endTime: new Date().toISOString(),
+      startingFloat: cf.openingBalance,
+      openingBalance: cf.openingBalance,
+      marketPurchases: cf.marketPurchases,
+      supplierCreditPaid: cf.supplierCreditPaid,
+      salariesPaid: cf.salariesPaid,
+      otherExpenses: cf.otherExpenses,
+      nonCashReceived: cf.nonCashReceived,
+      ownerDrawings: cf.ownerDrawings,
+      closingHandCash: cf.closingHandCash,
+      totalOutflows: cf.totalOutflows,
+      impliedSales: Math.round(cf.impliedSales * 100) / 100,
+      netCashProfit: Math.round(cf.netCashProfit * 100) / 100,
+      operatingExclDebt: Math.round(cf.operatingExclDebt * 100) / 100,
+      cashSales: Math.max(0, Math.round(cf.impliedSales * 100) / 100),
+      cardSales: cf.nonCashReceived,
+      actualCash: cf.closingHandCash,
+      expectedCash: cf.openingBalance,
+      variance: Math.round(cf.netCashProfit * 100) / 100,
+      notes: cf.notes,
+      status: 'closed'
+    };
+
+    const newId = await db.shifts.add(record);
+    record.id = newId;
+
+    // Optionally close active POS shift if checkbox is checked
+    const alsoCloseEl = document.getElementById('cfAlsoCloseActiveShiftCheck');
+    if (this.activeShift && alsoCloseEl && alsoCloseEl.checked) {
+      const expectedCash = (this.activeShift.startingFloat || 0) + (this.activeShift.cashSales || 0);
+      await db.shifts.update(this.activeShift.id, {
+        endTime: new Date().toISOString(),
+        expectedCash,
+        actualCash: cf.closingHandCash,
+        variance: cf.closingHandCash - expectedCash,
+        notes: cf.notes ? `${cf.notes} (Closed via Cash-Flow #${newId})` : `Closed via Cash-Flow #${newId}`,
+        status: 'closed'
+      });
+      this.activeShift = null;
+      this.updateShiftStatusUI();
+    }
+
+    const monthFilter = document.getElementById('shiftHistoryMonthFilter');
+    if (monthFilter) monthFilter.value = cf.date.slice(0, 7);
+
+    await this.renderShiftsHistory();
+    if (window.DashboardManager) {
+      DashboardManager.renderDashboard().catch(() => {});
+    }
+    if (window.SoundManager) SoundManager.playSuccessChime();
+    await this.printCashFlowSlip(record);
+  },
+
+  async reprintShiftOrCashFlow(shiftId) {
+    const shift = await db.shifts.get(shiftId);
+    if (!shift) return;
+    if (shift.entryType === 'cashflow') {
+      await this.printCashFlowSlip(shift);
+    } else {
+      await this.printShiftZReport(shift);
+    }
+  },
+
+  async deleteCashFlowEntry(shiftId) {
+    if (!confirm('මෙම Cash-Flow P&L සටහන මකා දමන්නද? (Delete this Cash-Flow closing record?)')) return;
+    await db.shifts.delete(shiftId);
+    await this.renderShiftsHistory();
+    if (window.DashboardManager) {
+      DashboardManager.renderDashboard().catch(() => {});
+    }
+  },
+
+  async printCashFlowSlip(cf) {
+    const storeName = await getSetting('store_name', '');
+    const storeNameSi = await getSetting('store_name_si', '');
+    const isProfit = (Number(cf.netCashProfit) || 0) >= 0;
+
+    const htmlContent = `
+      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
+        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
+        <div class="text-xs mt-1 font-bold">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
+        <div class="text-[11px]">Ref #${cf.id} &bull; Date: ${cf.date}</div>
+      </div>
+      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
+        <div class="flex justify-between"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
+        <div class="flex justify-between"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
+      </div>
+      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
+        <div class="flex justify-between"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
+        <div class="flex justify-between"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
+        <div class="flex justify-between"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
+        <div class="flex justify-between"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
+        <div class="flex justify-between"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
+        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
+        ${(cf.nonCashReceived || 0) > 0 ? `<div class="flex justify-between"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
+        ${(cf.ownerDrawings || 0) > 0 ? `<div class="flex justify-between"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
+        <div class="flex justify-between font-bold"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
+        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
+        <div class="flex justify-between text-sm font-black border-t-2 border-slate-900 pt-1">
+          <span>${isProfit ? 'NET PROFIT:' : 'NET LOSS:'}</span>
+          <span>${isProfit ? '+' : ''}${formatLKR(cf.netCashProfit || 0)}</span>
+        </div>
+        ${(cf.supplierCreditPaid || 0) > 0 ? `
+          <div class="flex justify-between text-[11px] font-bold">
+            <span>Excl. Old Debt Paid:</span>
+            <span>${(cf.operatingExclDebt || 0) >= 0 ? '+' : ''}${formatLKR(cf.operatingExclDebt || 0)}</span>
+          </div>
+        ` : ''}
+      </div>
+      ${cf.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${cf.notes}</div>` : ''}
+      <div class="text-center pt-4 text-xs font-mono">
+        <div>Prepared By: __________________</div>
+        <div class="mt-3">Owner Signature: __________________</div>
+      </div>
+    `;
+
+    const printArea = document.getElementById('thermalReceiptPrintArea');
+    if (printArea) {
+      printArea.innerHTML = htmlContent;
+      document.body.classList.add('printing-receipt');
+      window.print();
+      setTimeout(() => {
+        document.body.classList.remove('printing-receipt');
+      }, 1000);
+    }
   }
 };
 
@@ -15400,20 +16170,67 @@ const ReportsManager = {
   currentRange: 'today', // 'today', 'yesterday', '7days', '30days', 'month', 'all', 'custom'
   startDate: null,
   endDate: null,
+  lastKnownToday: null,
   charts: {},
+
+  getDateStr(d) {
+    if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') return getLocalDateStr(d);
+    const dateObj = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return typeof d === 'string' ? d.slice(0, 10) : '';
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  },
 
   async init() {
     this.setupDateFilters();
     await this.generateReports();
   },
 
+  resetForNewDay(newDateStr, shouldRender = true) {
+    const today = newDateStr || this.getDateStr(new Date());
+    this.lastKnownToday = today;
+    this.currentRange = 'today';
+    const fromInput = document.getElementById('reportDateFrom');
+    const toInput = document.getElementById('reportDateTo');
+    const monthInput = document.getElementById('reportMonthPicker');
+    if (fromInput) fromInput.value = today;
+    if (toInput) toInput.value = today;
+    if (monthInput) monthInput.value = today.slice(0, 7);
+    this._updateRangeButtonUI('today');
+    if (shouldRender) this.generateReports();
+  },
+
+  _updateRangeButtonUI(activeRange) {
+    document.querySelectorAll('.report-range-btn').forEach(btn => {
+      if (btn.getAttribute('data-range') === activeRange) {
+        btn.classList.add('bg-sky-600', 'text-white', 'font-bold');
+        btn.classList.remove('bg-slate-800', 'text-slate-300', 'font-medium');
+      } else {
+        btn.classList.remove('bg-sky-600', 'text-white', 'font-bold');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'font-medium');
+      }
+    });
+  },
+
   setupDateFilters() {
     const fromInput = document.getElementById('reportDateFrom');
     const toInput = document.getElementById('reportDateTo');
-    const today = new Date().toISOString().slice(0, 10);
+    const monthInput = document.getElementById('reportMonthPicker');
+    const today = this.getDateStr(new Date());
 
-    if (fromInput && !fromInput.value) fromInput.value = today;
-    if (toInput && !toInput.value) toInput.value = today;
+    // Auto-reset to Today when a new calendar day starts
+    if (!this.lastKnownToday || this.lastKnownToday !== today) {
+      this.lastKnownToday = today;
+      this.currentRange = 'today';
+      if (fromInput) fromInput.value = today;
+      if (toInput) toInput.value = today;
+      if (monthInput) monthInput.value = today.slice(0, 7);
+      this._updateRangeButtonUI('today');
+    } else {
+      if (fromInput && !fromInput.value) fromInput.value = today;
+      if (toInput && !toInput.value) toInput.value = today;
+      if (monthInput && !monthInput.value) monthInput.value = today.slice(0, 7);
+    }
   },
 
   setReportType(type) {
@@ -15432,89 +16249,100 @@ const ReportsManager = {
 
   setRange(range) {
     this.currentRange = range;
-    document.querySelectorAll('.report-range-btn').forEach(btn => {
-      if (btn.getAttribute('data-range') === range) {
-        btn.classList.add('bg-sky-600', 'text-white');
-        btn.classList.remove('bg-slate-800', 'text-slate-300');
-      } else {
-        btn.classList.remove('bg-sky-600', 'text-white');
-        btn.classList.add('bg-slate-800', 'text-slate-300');
-      }
-    });
+    this._updateRangeButtonUI(range);
 
     const now = new Date();
+    const todayStr = this.getDateStr(now);
     const fromInput = document.getElementById('reportDateFrom');
     const toInput = document.getElementById('reportDateTo');
+    const monthInput = document.getElementById('reportMonthPicker');
 
     if (range === 'today') {
-      const todayStr = now.toISOString().slice(0, 10);
       if (fromInput) fromInput.value = todayStr;
       if (toInput) toInput.value = todayStr;
+      if (monthInput) monthInput.value = todayStr.slice(0, 7);
     } else if (range === 'yesterday') {
-      const yest = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+      const yest = this.getDateStr(new Date(now.getTime() - 86400000));
       if (fromInput) fromInput.value = yest;
       if (toInput) toInput.value = yest;
     } else if (range === '7days') {
-      const past7 = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+      const past7 = this.getDateStr(new Date(now.getTime() - 7 * 86400000));
       if (fromInput) fromInput.value = past7;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     } else if (range === '30days') {
-      const past30 = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+      const past30 = this.getDateStr(new Date(now.getTime() - 30 * 86400000));
       if (fromInput) fromInput.value = past30;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     } else if (range === 'month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      const firstDay = this.getDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+      const lastDay = this.getDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0));
       if (fromInput) fromInput.value = firstDay;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = lastDay;
+      if (monthInput) monthInput.value = todayStr.slice(0, 7);
     } else if (range === 'all') {
       if (fromInput) fromInput.value = '2020-01-01';
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     }
 
     this.generateReports();
   },
 
+  onCustomDateChange() {
+    this.currentRange = 'custom';
+    this._updateRangeButtonUI('');
+    this.generateReports();
+  },
+
+  onMonthPick(monthStr) {
+    if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return;
+    const [y, m] = monthStr.split('-').map(Number);
+    const firstDay = this.getDateStr(new Date(y, m - 1, 1));
+    const lastDay = this.getDateStr(new Date(y, m, 0));
+    const fromInput = document.getElementById('reportDateFrom');
+    const toInput = document.getElementById('reportDateTo');
+    if (fromInput) fromInput.value = firstDay;
+    if (toInput) toInput.value = lastDay;
+    this.currentRange = 'month';
+    this._updateRangeButtonUI('month');
+    this.generateReports();
+  },
+
   getDateBounds() {
-    const fromVal = document.getElementById('reportDateFrom')?.value;
-    const toVal = document.getElementById('reportDateTo')?.value;
+    const todayStr = this.getDateStr(new Date());
+    const fromVal = document.getElementById('reportDateFrom')?.value || todayStr;
+    const toVal = document.getElementById('reportDateTo')?.value || todayStr;
 
-    let start = fromVal ? new Date(`${fromVal}T00:00:00`) : new Date(0);
-    let end = toVal ? new Date(`${toVal}T23:59:59`) : new Date();
+    let start = new Date(`${fromVal}T00:00:00`);
+    let end = new Date(`${toVal}T23:59:59`);
 
-    return { start, end, fromStr: fromVal || 'Beginning', toStr: toVal || 'Today' };
+    return { start, end, fromStr: fromVal, toStr: toVal };
   },
 
   async generateReports() {
-    const { start, end } = this.getDateBounds();
+    const { start, end, fromStr, toStr } = this.getDateBounds();
     const allSales = await db.sales.toArray();
     const allSaleItems = await db.saleItems.toArray();
-    const allExpenses = await db.expenses.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
     const allSuppliers = await db.suppliers.toArray();
     const allPurchases = await db.purchases.toArray();
     const allReturns = await db.returns.toArray();
 
-    // Filter by Date
-    const filteredSales = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
-    });
+    // Filter by Date (using consistent local YYYY-MM-DD bounds)
+    const inRange = (rawDate) => {
+      const ds = this.getDateStr(rawDate);
+      return ds && ds >= fromStr && ds <= toStr;
+    };
+
+    const filteredSales = allSales.filter(s => inRange(s.timestamp || s.date));
 
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
-    const filteredExpenses = allExpenses.filter(e => {
-      const d = new Date(`${e.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
-    const filteredPurchases = allPurchases.filter(p => {
-      const d = new Date(`${p.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
-    const filteredReturns = allReturns.filter(r => {
-      const d = new Date(`${r.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
+    const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
+    const filteredPurchases = allPurchases.filter(p => inRange(p.date || p.timestamp));
+    const filteredReturns = allReturns.filter(r => inRange(r.date || r.timestamp));
 
     // KPI Calculations
     const totalRevenue = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
@@ -15905,6 +16733,38 @@ const ReportsManager = {
           </tbody>
         </table>
       `;
+    } else if (type === 'expenses_report') {
+      if (titleEl) titleEl.textContent = 'Expenses & Wages Breakdown (වියදම් විස්තරය)';
+      const sortedExp = [...data.expenses].sort((a, b) => this.getDateStr(b.date || b.timestamp).localeCompare(this.getDateStr(a.date || a.timestamp)));
+      html = `
+        <div class="p-3 bg-slate-850 border-b border-slate-800 flex flex-wrap justify-between items-center text-xs font-mono px-4 gap-2">
+          <div>Total Entries: <strong class="text-sky-400">${sortedExp.length}</strong></div>
+          <div>Total Period Expenses: <strong class="text-rose-400">${formatLKR(data.totalExpenses)}</strong></div>
+        </div>
+        <table class="w-full text-left">
+          <thead class="bg-slate-850 text-slate-400 uppercase text-[11px] font-bold border-b border-slate-800">
+            <tr>
+              <th class="p-3">Date</th>
+              <th class="p-3">Description</th>
+              <th class="p-3">Category</th>
+              <th class="p-3 text-right">Amount (LKR)</th>
+              <th class="p-3">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedExp.length === 0 ? `<tr><td colspan="5" class="text-center py-6 text-slate-500">No expenses recorded in this period.</td></tr>` :
+              sortedExp.map(e => `
+                <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
+                  <td class="p-3 font-mono text-slate-400">${this.getDateStr(e.date || e.timestamp)}</td>
+                  <td class="p-3 font-bold text-slate-100">${e.title || '-'}</td>
+                  <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-sky-300 border border-slate-700">${e.category || 'Other'}</span></td>
+                  <td class="p-3 text-right font-mono font-bold text-rose-400">${formatLKR(e.amount)}</td>
+                  <td class="p-3 text-slate-400 text-[11px]">${e.notes || '-'}</td>
+                </tr>
+              `).join('')}
+          </tbody>
+        </table>
+      `;
     }
 
     container.innerHTML = html;
@@ -15920,12 +16780,12 @@ const ReportsManager = {
       const dayMap = {};
       const dayLabels = [];
       for (let i = 6; i >= 0; i--) {
-        const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+        const d = this.getDateStr(new Date(Date.now() - i * 86400000));
         dayLabels.push(d);
         dayMap[d] = 0;
       }
       sales.forEach(s => {
-        const d = s.timestamp.slice(0, 10);
+        const d = this.getDateStr(s.timestamp || s.date);
         if (dayMap[d] !== undefined) dayMap[d] += Number(s.grandTotal) || 0;
       });
 
@@ -16003,20 +16863,20 @@ const ReportsManager = {
 
     const allSales = await db.sales.toArray();
     const allSaleItems = await db.saleItems.toArray();
-    const allExpenses = await db.expenses.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
 
-    const filteredSales = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
-    });
+    const inRange = (rawDate) => {
+      const ds = this.getDateStr(rawDate);
+      return ds && ds >= fromStr && ds <= toStr;
+    };
+
+    const filteredSales = allSales.filter(s => inRange(s.timestamp || s.date));
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
-    const filteredExpenses = allExpenses.filter(e => {
-      const d = new Date(`${e.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
+    const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
 
     const totalSales = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     let totalCOGS = 0;
@@ -16038,7 +16898,8 @@ const ReportsManager = {
       monthly_profit: 'PROFIT & LOSS (P&L) FINANCIAL STATEMENT',
       stock_valuation: 'STOCK VALUATION & INVENTORY AUDIT REPORT',
       customer_credit: 'CUSTOMER CREDIT ACCOUNTS & BALANCES REPORT',
-      cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT'
+      cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT',
+      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT'
     };
 
     // Prepare company map if needed for A4
@@ -16193,6 +17054,27 @@ const ReportsManager = {
                 </tr>
               `).join('')}
             </tbody>
+          ` : this.currentReportType === 'expenses_report' ? `
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th style="text-align: right;">Amount (LKR)</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filteredExpenses.map(e => `
+                <tr>
+                  <td style="font-family: monospace;">${this.getDateStr(e.date || e.timestamp)}</td>
+                  <td><strong>${e.title || '-'}</strong></td>
+                  <td>${e.category || 'Other'}</td>
+                  <td style="text-align: right; font-family: monospace; font-weight: bold; color: #dc2626;">${formatLKR(e.amount)}</td>
+                  <td>${e.notes || '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
           ` : `
             <thead>
               <tr>
@@ -16241,11 +17123,11 @@ const ReportsManager = {
 
   // Export CSV
   async exportSalesCSV() {
-    const { start, end, fromStr, toStr } = this.getDateBounds();
+    const { fromStr, toStr } = this.getDateBounds();
     const allSales = await db.sales.toArray();
     const filtered = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
+      const ds = this.getDateStr(s.timestamp || s.date);
+      return ds && ds >= fromStr && ds <= toStr;
     });
 
     let csv = 'Invoice No,Date,Cashier,Customer,Payment Method,Subtotal,Discount,Tax,Grand Total\n';
@@ -16847,11 +17729,13 @@ const DashboardManager = {
   charts: {},
   currentAlertTab: 'all', // 'all', 'low', 'expired', 'nearExpiry'
   selectedStaffId: 'all', // 'all' or user ID
+  viewMode: 'day',        // 'day' or 'month'
   selectedDate: null,     // 'YYYY-MM-DD' or null for Today
+  selectedMonth: null,    // 'YYYY-MM' or null for Current Month
+  lastKnownToday: null,   // Tracks calendar rollover for automatic daily reset
 
   async init() {
     const currentUser = AuthManager.currentUser;
-    // Always default Admin & Manager to 'all' on first load, or maintain current selection
     if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'manager')) {
       if (!this.selectedStaffId) this.selectedStaffId = 'all';
     } else if (currentUser && currentUser.role === 'cashier') {
@@ -16860,32 +17744,64 @@ const DashboardManager = {
       this.selectedStaffId = 'all';
     }
 
-    if (!this.selectedDate) {
-      this.selectedDate = this.getDateStr(new Date());
+    const todayStr = this.getDateStr(new Date());
+    const currentMonthStr = todayStr.slice(0, 7);
+
+    // Automatic Daily Reset when calendar day rolls over or on first load
+    if (!this.lastKnownToday || this.lastKnownToday !== todayStr) {
+      this.lastKnownToday = todayStr;
+      this.selectedDate = todayStr;
+      this.selectedMonth = currentMonthStr;
+    } else {
+      if (!this.selectedDate) this.selectedDate = todayStr;
+      if (!this.selectedMonth) this.selectedMonth = currentMonthStr;
     }
 
-    const dateInput = document.getElementById('dashDateFilterInput');
-    if (dateInput) {
-      dateInput.value = this.selectedDate;
-    }
-
+    this.syncFilterInputsUI();
     await this.populateStaffDropdown();
     await this.renderDashboard();
+  },
+
+  resetForNewDay(newDateStr, shouldRender = true) {
+    const todayStr = newDateStr || this.getDateStr(new Date());
+    this.lastKnownToday = todayStr;
+    this.selectedDate = todayStr;
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterInputsUI();
+    if (shouldRender) {
+      this.renderDashboard();
+    }
+  },
+
+  syncFilterInputsUI() {
+    const dateInput = document.getElementById('dashDateFilterInput');
+    if (dateInput && this.selectedDate) dateInput.value = this.selectedDate;
+
+    const monthInput = document.getElementById('dashMonthFilterInput');
+    if (monthInput && this.selectedMonth) monthInput.value = this.selectedMonth;
+
+    const btnDay = document.getElementById('dashModeDayBtn');
+    const btnMonth = document.getElementById('dashModeMonthBtn');
+    if (btnDay && btnMonth) {
+      if (this.viewMode === 'month') {
+        btnMonth.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow';
+        btnDay.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+      } else {
+        btnDay.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition bg-sky-600 text-white shadow';
+        btnMonth.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+      }
+    }
   },
 
   // Helper to extract local YYYY-MM-DD
   getDateStr(d) {
     if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') {
+      return getLocalDateStr(d);
+    }
     try {
-      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)) {
-        const dateObj = new Date(d);
-        if (!isNaN(dateObj.getTime())) {
-          const y = dateObj.getFullYear();
-          const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-          const day = String(dateObj.getDate()).padStart(2, '0');
-          return `${y}-${m}-${day}`;
-        }
-        return d.slice(0, 10);
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) {
+        return d.trim();
       }
       const dateObj = (d instanceof Date) ? d : new Date(d);
       if (isNaN(dateObj.getTime())) {
@@ -16901,16 +17817,62 @@ const DashboardManager = {
     }
   },
 
+  setViewMode(mode) {
+    this.viewMode = (mode === 'month') ? 'month' : 'day';
+    const todayStr = this.getDateStr(new Date());
+    if (this.viewMode === 'month' && !this.selectedMonth) {
+      this.selectedMonth = todayStr.slice(0, 7);
+    } else if (this.viewMode === 'day' && !this.selectedDate) {
+      this.selectedDate = todayStr;
+    }
+    this.syncFilterInputsUI();
+    this.renderDashboard();
+  },
+
   setDateToToday() {
-    this.selectedDate = this.getDateStr(new Date());
-    const dateInput = document.getElementById('dashDateFilterInput');
-    if (dateInput) dateInput.value = this.selectedDate;
+    const todayStr = this.getDateStr(new Date());
+    this.lastKnownToday = todayStr;
+    this.viewMode = 'day';
+    this.selectedDate = todayStr;
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterInputsUI();
     this.renderDashboard();
   },
 
   onDateFilterChange(val) {
-    this.selectedDate = val || this.getDateStr(new Date());
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'day';
+    this.selectedDate = val || todayStr;
+    this.selectedMonth = this.selectedDate.slice(0, 7);
+    this.syncFilterInputsUI();
     this.renderDashboard();
+  },
+
+  setMonthToCurrent() {
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'month';
+    this.selectedMonth = todayStr.slice(0, 7);
+    this.syncFilterInputsUI();
+    this.renderDashboard();
+  },
+
+  onMonthFilterChange(val) {
+    const todayStr = this.getDateStr(new Date());
+    this.viewMode = 'month';
+    this.selectedMonth = val || todayStr.slice(0, 7);
+    this.syncFilterInputsUI();
+    this.renderDashboard();
+  },
+
+  jumpToDayFromMonth(dateStr) {
+    if (!dateStr) return;
+    this.viewMode = 'day';
+    this.selectedDate = dateStr;
+    this.selectedMonth = dateStr.slice(0, 7);
+    this.syncFilterInputsUI();
+    this.renderDashboard();
+    const viewEl = document.getElementById('tabView_dashboard');
+    if (viewEl) viewEl.scrollTo({ top: 0, behavior: 'smooth' });
   },
 
   async populateStaffDropdown() {
@@ -16969,28 +17931,53 @@ const DashboardManager = {
     const allCustomers = await db.customers.toArray();
     const allSuppliers = await db.suppliers.toArray();
     const allUsers = await db.users.toArray();
+    const allShifts = db.shifts ? await db.shifts.toArray() : [];
 
     const now = new Date();
     const todayStr = this.getDateStr(now);
-    const activeDateStr = this.selectedDate || todayStr;
+    const currentMonthStr = todayStr.slice(0, 7);
 
-    // Sync Date input element if present
-    const dateInput = document.getElementById('dashDateFilterInput');
-    if (dateInput && !dateInput.value) {
-      dateInput.value = activeDateStr;
+    // Ensure automatic daily reset if midnight passed since last render
+    if (this.lastKnownToday && this.lastKnownToday !== todayStr) {
+      this.lastKnownToday = todayStr;
+      this.selectedDate = todayStr;
+      this.selectedMonth = currentMonthStr;
+    } else if (!this.lastKnownToday) {
+      this.lastKnownToday = todayStr;
     }
 
-    // 1. Filter raw records for the selected Date
-    const dateSalesAll = allSales.filter(s => this.getDateStr(s.timestamp || s.date) === activeDateStr);
-    const dateReturnsAll = allReturns.filter(r => this.getDateStr(r.date || r.timestamp) === activeDateStr);
-    const dateCreditPaymentsAll = allCreditPayments.filter(p => this.getDateStr(p.date || p.timestamp) === activeDateStr);
-    const dateExpenses = allExpenses.filter(e => this.getDateStr(e.date || e.timestamp) === activeDateStr);
+    const activeDateStr = this.selectedDate || todayStr;
+    const activeMonthStr = this.selectedMonth || activeDateStr.slice(0, 7);
+    const isMonthMode = this.viewMode === 'month';
+
+    this.syncFilterInputsUI();
+
+    // Filter out farmer-liability pseudo-expenses so operational expenses are accurate
+    const cleanExpenses = allExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
+
+    // 1. Filter raw records for the active period (Selected Date OR Selected Month)
+    const matchPeriod = (rawDate) => {
+      const ds = this.getDateStr(rawDate);
+      if (!ds) return false;
+      return isMonthMode ? ds.startsWith(activeMonthStr) : (ds === activeDateStr);
+    };
+
+    const periodSalesAll = allSales.filter(s => matchPeriod(s.timestamp || s.date));
+    const periodReturnsAll = allReturns.filter(r => matchPeriod(r.date || r.timestamp));
+    const periodCreditPaymentsAll = allCreditPayments.filter(p => matchPeriod(p.date || p.timestamp));
+    const periodExpenses = cleanExpenses.filter(e => matchPeriod(e.date || e.timestamp));
+    const periodCashFlowClosings = allShifts.filter(s => s.entryType === 'cashflow' && matchPeriod(s.date || s.startTime));
+
+    // Always compute the selected month's totals as well (for the quick Monthly Summary card)
+    const monthSalesAll = allSales.filter(s => this.getDateStr(s.timestamp || s.date).startsWith(activeMonthStr));
+    const monthExpensesAll = cleanExpenses.filter(e => this.getDateStr(e.date || e.timestamp).startsWith(activeMonthStr));
 
     // 2. Staff Specific Filtering if selectedStaffId is not 'all'
     let activeStaffUser = null;
-    let targetSales = dateSalesAll;
-    let targetReturns = dateReturnsAll;
-    let targetCreditPayments = dateCreditPaymentsAll;
+    let targetSales = periodSalesAll;
+    let targetReturns = periodReturnsAll;
+    let targetCreditPayments = periodCreditPaymentsAll;
+    let targetMonthSales = monthSalesAll;
     let targetAllSales = allSales;
 
     if (this.selectedStaffId && this.selectedStaffId !== 'all') {
@@ -16999,14 +17986,12 @@ const DashboardManager = {
 
       const isStaffMatch = (record) => {
         if (!record) return false;
-        // Match by cashierId / userId
         if (record.cashierId !== undefined && (String(record.cashierId) === String(this.selectedStaffId) || Number(record.cashierId) === targetId)) {
           return true;
         }
         if (record.userId !== undefined && (String(record.userId) === String(this.selectedStaffId) || Number(record.userId) === targetId)) {
           return true;
         }
-        // Match by cashierName / username
         if (activeStaffUser) {
           if (record.cashierName && (record.cashierName === activeStaffUser.fullName || record.cashierName === activeStaffUser.username)) return true;
           if (record.cashierUsername && record.cashierUsername === activeStaffUser.username) return true;
@@ -17015,31 +18000,73 @@ const DashboardManager = {
         return false;
       };
 
-      targetSales = dateSalesAll.filter(isStaffMatch);
-      targetReturns = dateReturnsAll.filter(isStaffMatch);
-      targetCreditPayments = dateCreditPaymentsAll.filter(isStaffMatch);
+      targetSales = periodSalesAll.filter(isStaffMatch);
+      targetReturns = periodReturnsAll.filter(isStaffMatch);
+      targetCreditPayments = periodCreditPaymentsAll.filter(isStaffMatch);
+      targetMonthSales = monthSalesAll.filter(isStaffMatch);
       targetAllSales = allSales.filter(isStaffMatch);
     }
 
-    // 3. Update Header Banner info
+    // 3. Update Header Banner & Card Titles
+    const periodLabel = isMonthMode
+      ? (activeMonthStr === currentMonthStr ? `THIS MONTH (${activeMonthStr})` : `MONTH ${activeMonthStr}`)
+      : (activeDateStr === todayStr ? `TODAY (${activeDateStr})` : activeDateStr);
+
     const badgeEl = document.getElementById('dashActiveStaffBadge');
     if (badgeEl) {
       if (activeStaffUser) {
-        badgeEl.innerHTML = `<span>👤 ${activeStaffUser.fullName || activeStaffUser.username} (${activeStaffUser.role.toUpperCase()}) &bull; ${activeDateStr}</span> <button onclick="DashboardManager.resetStaffFilter()" class="ml-1.5 px-1.5 py-0.5 bg-amber-900 hover:bg-amber-800 text-amber-100 rounded text-[9px] font-bold transition">Show All &times;</button>`;
+        badgeEl.innerHTML = `<span>👤 ${activeStaffUser.fullName || activeStaffUser.username} (${activeStaffUser.role.toUpperCase()}) &bull; ${periodLabel}</span> <button onclick="DashboardManager.resetStaffFilter()" class="ml-1.5 px-1.5 py-0.5 bg-amber-900 hover:bg-amber-800 text-amber-100 rounded text-[9px] font-bold transition">Show All &times;</button>`;
         badgeEl.className = 'px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950 text-amber-300 border border-amber-800 flex items-center gap-1';
       } else {
-        badgeEl.textContent = activeDateStr === todayStr ? `🌐 ALL STORE PERFORMANCE (TODAY)` : `🌐 ALL STORE PERFORMANCE (${activeDateStr})`;
-        badgeEl.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-sky-950 text-sky-300 border border-sky-800';
+        badgeEl.textContent = isMonthMode ? `📆 COMPLETE MONTHLY VIEW (${activeMonthStr})` : (activeDateStr === todayStr ? `🌐 TODAY'S LIVE PERFORMANCE (${todayStr})` : `📅 DATE VIEW (${activeDateStr})`);
+        badgeEl.className = isMonthMode
+          ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800'
+          : 'px-2 py-0.5 rounded text-[10px] font-bold bg-sky-950 text-sky-300 border border-sky-800';
       }
     }
 
-    // 4. Operational Day Calculations (User Requirements)
-    // A. Day Total Sales
+    const subtitleEl = document.getElementById('dashHeaderSubtitle');
+    if (subtitleEl) {
+      subtitleEl.textContent = isMonthMode
+        ? `${activeMonthStr} මාසයේ සම්පූර්ණ විකුණුම්, වියදම්, දෛනික සාරාංශය සහ ශුද්ධ ලාභය (Complete Monthly Summary)`
+        : (activeDateStr === todayStr
+          ? `අද (${activeDateStr}) දවසේ විකුණුම්, වියදම් සහ ලාභය (දිනපතා ස්වයංක්‍රීයව අලුත් වේ)`
+          : `${activeDateStr} දිනයේ විකුණුම්, බිල්පත්, වියදම් සහ ණය විශ්ලේෂණය`);
+    }
+
+    const setElemText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    if (isMonthMode) {
+      setElemText('dashCardSalesTitle', `📆 MONTHLY SALES (${activeMonthStr})`);
+      setElemText('dashCardCashTitle', `🧾 MONTHLY BILLS & CASH`);
+      setElemText('dashCardReturnsTitle', `🔄 MONTHLY RETURNS`);
+      setElemText('dashCardCreditTitle', `💳 MONTHLY CREDIT`);
+      setElemText('dashCardProfitTitle', `Monthly Net Profit (${activeMonthStr})`);
+      setElemText('dashRecentSalesTitle', `Monthly Sales Transactions (${activeMonthStr})`);
+    } else if (activeDateStr === todayStr) {
+      setElemText('dashCardSalesTitle', `📅 TODAY'S SALES (අද විකුණුම්)`);
+      setElemText('dashCardCashTitle', `🧾 DAY BILLS & CASH (මුදල්)`);
+      setElemText('dashCardReturnsTitle', `🔄 DAY RETURNS (ආපසු භාරගැනීම්)`);
+      setElemText('dashCardCreditTitle', `💳 DAY CREDIT (අද ණය)`);
+      setElemText('dashCardProfitTitle', `Today's Net Profit`);
+      setElemText('dashRecentSalesTitle', `Today's Sales Transactions (${activeDateStr})`);
+    } else {
+      setElemText('dashCardSalesTitle', `📅 SALES (${activeDateStr})`);
+      setElemText('dashCardCashTitle', `🧾 BILLS & CASH (${activeDateStr})`);
+      setElemText('dashCardReturnsTitle', `🔄 RETURNS (${activeDateStr})`);
+      setElemText('dashCardCreditTitle', `💳 CREDIT (${activeDateStr})`);
+      setElemText('dashCardProfitTitle', `Net Profit (${activeDateStr})`);
+      setElemText('dashRecentSalesTitle', `Sales Transactions (${activeDateStr})`);
+    }
+
+    // 4. Period (Day or Month) Operational Calculations
     const dayTotalSales = targetSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     const dayOrdersCount = targetSales.length;
     const dayAvgBasket = dayOrdersCount > 0 ? (dayTotalSales / dayOrdersCount) : 0;
 
-    // B. Day Cash Collected & Day Bills
     let dayPaidCash = 0;
     let dayNonCash = 0;
     targetSales.forEach(s => {
@@ -17053,29 +18080,37 @@ const DashboardManager = {
       }
     });
 
-    // C. Day Returns
     const dayReturnsTotal = targetReturns.reduce((acc, r) => acc + (Number(r.totalRefund) || 0), 0);
     const dayReturnsCount = targetReturns.length;
 
-    // D. Day Credit (Given vs Collected)
     const dayCreditGiven = targetSales.reduce((acc, s) => acc + (Number(s.creditAmount) || (s.paymentMethod === 'credit' ? Number(s.grandTotal) || 0 : 0)), 0);
     const dayCreditCollected = targetCreditPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
-    // Total Cash in Drawer today = Cash Sales + Credit Collected in Cash - Refunds
     const dayCashInDrawer = Math.max(0, dayPaidCash + dayCreditCollected - dayReturnsTotal);
 
-    // 5. Profit & All-Time Calculations
-    const todaySaleIds = new Set(targetSales.map(s => s.id));
+    // 5. Profit, Monthly Quick Summary & All-Time Calculations
+    const periodSaleIds = new Set(targetSales.map(s => s.id));
     let dayCOGS = 0;
-    allSaleItems.filter(i => todaySaleIds.has(i.saleId)).forEach(i => {
+    allSaleItems.filter(i => periodSaleIds.has(i.saleId)).forEach(i => {
       dayCOGS += (Number(i.costPrice) || 0) * (Number(i.qty) || 0);
     });
 
     const dayGrossProfit = dayTotalSales - dayCOGS;
-    const dayTotalExpenses = (this.selectedStaffId === 'all') ? dateExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) : 0;
+    const dayTotalExpenses = (this.selectedStaffId === 'all') ? periodExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) : 0;
     const dayNetProfit = dayGrossProfit - dayTotalExpenses;
     const dayProfitMargin = dayTotalSales > 0 ? ((dayNetProfit / dayTotalSales) * 100).toFixed(1) : 0;
 
+    // Quick Monthly Totals
+    const monthTotalSales = targetMonthSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
+    const monthSaleIds = new Set(targetMonthSales.map(s => s.id));
+    let monthCOGS = 0;
+    allSaleItems.filter(i => monthSaleIds.has(i.saleId)).forEach(i => {
+      monthCOGS += (Number(i.costPrice) || 0) * (Number(i.qty) || 0);
+    });
+    const monthTotalExpenses = (this.selectedStaffId === 'all') ? monthExpensesAll.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) : 0;
+    const monthNetProfit = (monthTotalSales - monthCOGS) - monthTotalExpenses;
+
+    // All-Time Totals
     const fullTotalSales = targetAllSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     const allTargetSaleIds = new Set(targetAllSales.map(s => s.id));
     let fullCOGS = 0;
@@ -17083,7 +18118,7 @@ const DashboardManager = {
       fullCOGS += (Number(i.costPrice) || 0) * (Number(i.qty) || 0);
     });
     const fullGrossProfit = fullTotalSales - fullCOGS;
-    const fullExpenses = (this.selectedStaffId === 'all') ? allExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) : 0;
+    const fullExpenses = (this.selectedStaffId === 'all') ? cleanExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0) : 0;
     const fullNetProfit = fullGrossProfit - fullExpenses;
     const fullProfitMargin = fullTotalSales > 0 ? ((fullNetProfit / fullTotalSales) * 100).toFixed(1) : 0;
 
@@ -17110,26 +18145,21 @@ const DashboardManager = {
     const totalSupplierPayables = allSuppliers.reduce((acc, s) => acc + (Number(s.outstandingBalance) || 0), 0);
 
     // 7. Update DOM Element Values
-    const setElemText = (id, text) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = text;
-    };
-
-    // Card 1: Today's Sales
+    // Card 1: Sales
     setElemText('dashDayTotalSales', formatLKR(dayTotalSales));
     setElemText('dashDayOrders', `${dayOrdersCount} ${I18n.currentLang === 'si' ? 'බිල්පත්' : 'Bills / Orders'}`);
     setElemText('dashDayAvgBasket', formatLKR(dayAvgBasket));
 
-    // Card 2: Today's Bills & Cash
+    // Card 2: Bills & Cash
     setElemText('dashDayCashCollected', formatLKR(dayCashInDrawer));
     setElemText('dashDayBillsCount', `${dayOrdersCount} ${I18n.currentLang === 'si' ? 'බිල්පත් නිකුත් විය' : 'Bills Issued'}`);
     setElemText('dashDayNonCash', formatLKR(dayNonCash));
 
-    // Card 3: Today's Returns
+    // Card 3: Returns
     setElemText('dashDayReturnsTotal', formatLKR(dayReturnsTotal));
     setElemText('dashDayReturnsCount', `${dayReturnsCount} ${I18n.currentLang === 'si' ? 'ආපසු ලැබීම්' : 'Returns Processed'}`);
 
-    // Card 4: Today's Credit
+    // Card 4: Credit
     setElemText('dashDayCreditGiven', formatLKR(dayCreditGiven));
     setElemText('dashDayCreditCollected', formatLKR(dayCreditCollected));
 
@@ -17137,6 +18167,12 @@ const DashboardManager = {
     setElemText('dashDayNetProfit', formatLKR(dayNetProfit));
     setElemText('dashDayProfitMargin', `${dayProfitMargin}% ${I18n.currentLang === 'si' ? 'ලාභාංශය' : 'Margin'}`);
     setElemText('dashDayExpenses', formatLKR(dayTotalExpenses));
+
+    setElemText('dashMonthQuickTitle', `📆 Month (${activeMonthStr})`);
+    setElemText('dashMonthQuickOrders', `${targetMonthSales.length} Bills`);
+    setElemText('dashMonthQuickSales', formatLKR(monthTotalSales));
+    setElemText('dashMonthQuickExpenses', formatLKR(monthTotalExpenses));
+    setElemText('dashMonthQuickNetProfit', formatLKR(monthNetProfit));
 
     setElemText('dashFullTotalSales', formatLKR(fullTotalSales));
     setElemText('dashFullOrders', `${targetAllSales.length} ${I18n.currentLang === 'si' ? 'බිල්පත්' : 'Txns'}`);
@@ -17162,20 +18198,232 @@ const DashboardManager = {
       }
     }
 
-    // 8. Render Staff Performance Breakdown Table
-    this.renderStaffBreakdown(allUsers, dateSalesAll, dateReturnsAll, dateCreditPaymentsAll);
+    // 7.4 Render Cash-Flow Day Closing Banner if records exist for the selected Date/Month
+    this.renderCashFlowBanner(periodCashFlowClosings, isMonthMode ? activeMonthStr : activeDateStr);
+
+    // 7.5 Render Complete Monthly Day-by-Day & Expense Breakdown Section when in Monthly Mode
+    this.renderMonthlyBreakdownSection(
+      isMonthMode,
+      activeMonthStr,
+      targetMonthSales,
+      allSaleItems,
+      periodReturnsAll,
+      periodCreditPaymentsAll,
+      monthExpensesAll
+    );
+
+    // 8. Render Staff Performance Breakdown Table (with Profit column fixed!)
+    this.renderStaffBreakdown(allUsers, periodSalesAll, periodReturnsAll, periodCreditPaymentsAll, allSaleItems);
 
     // 9. Render Inventory Alerts Panel
     this.renderInventoryAlerts(allProducts, now, in30Days);
 
-    // 10. Render Charts (Safe & Protected)
-    this.renderCharts(targetAllSales, targetSales, allSaleItems, dateExpenses);
+    // 10. Render Charts (Pass full cleanExpenses for 7-day trend & targetSales for payment breakdown)
+    this.renderCharts(targetAllSales, targetSales, allSaleItems, cleanExpenses);
 
-    // 11. Render Recent Transactions
-    this.renderRecentTransactions(targetAllSales);
+    // 11. Render Period Transactions (Only selected date or selected month!)
+    this.renderRecentTransactions(targetSales);
   },
 
-  renderStaffBreakdown(users, dateSales, dateReturns, dateCreditPayments) {
+  renderCashFlowBanner(cfClosings, periodLabel) {
+    const banner = document.getElementById('dashCashFlowBanner');
+    if (!banner) return;
+
+    if (!cfClosings || cfClosings.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+
+    const totalOpen = cfClosings.reduce((acc, c) => acc + (Number(c.openingBalance) || 0), 0);
+    const totalOutflows = cfClosings.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+    const totalClose = cfClosings.reduce((acc, c) => acc + (Number(c.closingHandCash) || 0), 0);
+    const totalSalesEst = cfClosings.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+    const totalProfit = cfClosings.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+    const isProfit = totalProfit >= 0;
+
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div class="p-4 bg-gradient-to-r from-slate-900 via-amber-950/20 to-slate-900 border border-amber-700/50 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-lg">
+        <div>
+          <div class="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+            <span>🧮</span>
+            <span>Cash-Flow Day Closing P&amp;L (${periodLabel}) &bull; ${cfClosings.length} ${cfClosings.length === 1 ? 'Entry' : 'Entries'}</span>
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Item Cost නැතිව Opening/Closing Cash සහ වියදම් මගින් ගණනය කළ ලාභ අලාභය</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs font-mono">
+          <div><span class="text-slate-400">Open:</span> <strong class="text-slate-200">${formatLKR(totalOpen)}</strong></div>
+          <div><span class="text-slate-400">Outflows:</span> <strong class="text-rose-400">${formatLKR(totalOutflows)}</strong></div>
+          <div><span class="text-slate-400">Hand Cash:</span> <strong class="text-sky-300">${formatLKR(totalClose)}</strong></div>
+          <div><span class="text-slate-400">Est. Sales:</span> <strong class="text-sky-400">${formatLKR(Math.max(0, totalSalesEst))}</strong></div>
+          <div class="px-2.5 py-1 rounded-xl border ${isProfit ? 'bg-emerald-950/60 border-emerald-700 text-emerald-400' : 'bg-rose-950/60 border-rose-700 text-rose-400'} font-black">
+            ${isProfit ? 'PROFIT +' : 'LOSS '}${formatLKR(totalProfit)}
+          </div>
+          <button onclick="App.switchTab('shifts'); setTimeout(() => ShiftManager.openCashFlowPanel(), 80);" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl font-sans font-bold text-xs transition cursor-pointer">
+            Manage &rarr;
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderMonthlyBreakdownSection(isMonthMode, monthStr, monthSales, allSaleItems, monthReturns, monthCreditPayments, monthExpenses) {
+    const container = document.getElementById('dashMonthlyBreakdownSection');
+    if (!container) return;
+
+    if (!isMonthMode) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    container.classList.remove('hidden');
+
+    // Group sale items by saleId for COGS lookup
+    const cogsBySaleId = {};
+    allSaleItems.forEach(item => {
+      const sid = item.saleId;
+      cogsBySaleId[sid] = (cogsBySaleId[sid] || 0) + ((Number(item.costPrice) || 0) * (Number(item.qty) || 0));
+    });
+
+    // Aggregate day-by-day map for the selected month
+    const dayMap = {};
+    const ensureDay = (dStr) => {
+      if (!dayMap[dStr]) {
+        dayMap[dStr] = { date: dStr, bills: 0, sales: 0, cogs: 0, expenses: 0, returns: 0, creditGiven: 0, creditCollected: 0 };
+      }
+      return dayMap[dStr];
+    };
+
+    monthSales.forEach(s => {
+      const dStr = this.getDateStr(s.timestamp || s.date);
+      if (!dStr) return;
+      const row = ensureDay(dStr);
+      row.bills += 1;
+      row.sales += Number(s.grandTotal) || 0;
+      row.cogs += cogsBySaleId[s.id] || 0;
+      row.creditGiven += Number(s.creditAmount) || (s.paymentMethod === 'credit' ? Number(s.grandTotal) || 0 : 0);
+    });
+
+    if (this.selectedStaffId === 'all') {
+      monthExpenses.forEach(e => {
+        const dStr = this.getDateStr(e.date || e.timestamp);
+        if (!dStr) return;
+        ensureDay(dStr).expenses += Number(e.amount) || 0;
+      });
+    }
+
+    monthReturns.forEach(r => {
+      const dStr = this.getDateStr(r.date || r.timestamp);
+      if (!dStr) return;
+      ensureDay(dStr).returns += Number(r.totalRefund) || 0;
+    });
+
+    monthCreditPayments.forEach(p => {
+      const dStr = this.getDateStr(p.date || p.timestamp);
+      if (!dStr) return;
+      ensureDay(dStr).creditCollected += Number(p.amount) || 0;
+    });
+
+    const daysList = Object.values(dayMap).sort((a, b) => b.date.localeCompare(a.date));
+
+    // Expense category summary for the month
+    const catTotals = {};
+    let totalMonthExp = 0;
+    if (this.selectedStaffId === 'all') {
+      monthExpenses.forEach(e => {
+        const amt = Number(e.amount) || 0;
+        const cat = e.category || 'Other Expenses';
+        catTotals[cat] = (catTotals[cat] || 0) + amt;
+        totalMonthExp += amt;
+      });
+    }
+    const sortedCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Day-by-Day Complete Monthly Breakdown -->
+        <div class="lg:col-span-2 bg-slate-900 border border-emerald-800/50 rounded-2xl overflow-hidden shadow-lg">
+          <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                <span>📆</span>
+                <span>${monthStr} සම්පූර්ණ මාසික දිනපතා සාරාංශය (Day-by-Day Monthly Breakdown)</span>
+              </h4>
+              <p class="text-[11px] text-slate-400">දින ${daysList.length} ක විකුණුම් හා වියදම් වාර්තා &bull; ඕනෑම දිනයක් මත ක්ලික් කර එදින සම්පූර්ණ විස්තර බලන්න</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto max-h-80 overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-850 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800 sticky top-0">
+                <tr>
+                  <th class="p-2.5">Date</th>
+                  <th class="p-2.5 text-center">Bills</th>
+                  <th class="p-2.5 text-right">Sales</th>
+                  <th class="p-2.5 text-right">Expenses</th>
+                  <th class="p-2.5 text-right">Returns</th>
+                  <th class="p-2.5 text-right">Net Profit</th>
+                  <th class="p-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${daysList.length === 0 ? `<tr><td colspan="7" class="text-center py-8 text-slate-500">${monthStr} මාසය සඳහා විකුණුම් හෝ වියදම් වාර්තා නොමැත (No records for this month).</td></tr>` :
+                  daysList.map(d => {
+                    const netP = (d.sales - d.cogs) - d.expenses;
+                    return `
+                      <tr class="border-b border-slate-800/80 hover:bg-slate-800/40">
+                        <td class="p-2.5 font-mono font-bold text-slate-200">${d.date}</td>
+                        <td class="p-2.5 text-center font-mono text-sky-300 font-bold">${d.bills}</td>
+                        <td class="p-2.5 text-right font-mono font-bold text-sky-400">${formatLKR(d.sales)}</td>
+                        <td class="p-2.5 text-right font-mono text-rose-400">${d.expenses > 0 ? formatLKR(d.expenses) : '-'}</td>
+                        <td class="p-2.5 text-right font-mono text-amber-400">${d.returns > 0 ? formatLKR(d.returns) : '-'}</td>
+                        <td class="p-2.5 text-right font-mono font-bold ${netP >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatLKR(netP)}</td>
+                        <td class="p-2.5 text-right">
+                          <button onclick="DashboardManager.jumpToDayFromMonth('${d.date}')" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition">
+                            View Day &rarr;
+                          </button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Monthly Expenses Breakdown by Category -->
+        <div class="bg-slate-900 border border-rose-800/40 rounded-2xl overflow-hidden shadow-lg flex flex-col">
+          <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+            <div>
+              <h4 class="text-sm font-extrabold text-rose-300">💸 ${monthStr} මාසික වියදම්</h4>
+              <p class="text-[11px] text-slate-400">Monthly Expenses by Category</p>
+            </div>
+            <span class="font-mono font-black text-rose-400 text-sm">${formatLKR(totalMonthExp)}</span>
+          </div>
+          <div class="p-3 space-y-2 overflow-y-auto max-h-80 flex-1">
+            ${sortedCats.length === 0 ? `<div class="text-center py-8 text-xs text-slate-500">මෙම මාසයේ වියදම් සටහන් නැත (No expenses recorded this month).</div>` :
+              sortedCats.map(([cat, amt]) => {
+                const pct = totalMonthExp > 0 ? ((amt / totalMonthExp) * 100).toFixed(1) : 0;
+                return `
+                  <div class="p-2.5 bg-slate-950/70 border border-slate-800 rounded-xl text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-semibold text-slate-200 truncate">${cat}</span>
+                      <span class="font-mono font-bold text-rose-400 shrink-0">${formatLKR(amt)}</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                      <div class="h-full bg-rose-500 rounded-full" style="width: ${Math.min(100, pct)}%"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderStaffBreakdown(users, dateSales, dateReturns, dateCreditPayments, allSaleItems = []) {
     const tbody = document.getElementById('dashStaffBreakdownTableBody');
     const section = document.getElementById('dashStaffBreakdownSection');
     if (!tbody || !section) return;
@@ -17185,7 +18433,7 @@ const DashboardManager = {
       section.classList.remove('hidden');
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" class="p-4 text-center bg-slate-950/60">
+          <td colspan="8" class="p-4 text-center bg-slate-950/60">
             <div class="text-xs text-amber-300 font-semibold mb-1">
               🔎 Filtered by Staff: <strong>${activeUser ? (activeUser.fullName || activeUser.username) : 'Selected Staff'}</strong>
             </div>
@@ -17203,12 +18451,19 @@ const DashboardManager = {
 
     section.classList.remove('hidden');
 
+    const cogsBySaleId = {};
+    allSaleItems.forEach(item => {
+      cogsBySaleId[item.saleId] = (cogsBySaleId[item.saleId] || 0) + ((Number(item.costPrice) || 0) * (Number(item.qty) || 0));
+    });
+
     tbody.innerHTML = users.map(u => {
       const staffSales = dateSales.filter(s => String(s.cashierId) === String(u.id) || s.cashierName === u.fullName || s.cashierName === u.username);
       const staffReturns = dateReturns.filter(r => String(r.cashierId) === String(u.id) || r.cashierName === u.fullName || r.cashierName === u.username);
       const staffCredit = dateCreditPayments.filter(p => String(p.cashierId) === String(u.id) || p.cashierName === u.fullName || p.cashierName === u.username);
 
       const salesTotal = staffSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
+      const staffCOGS = staffSales.reduce((acc, s) => acc + (cogsBySaleId[s.id] || 0), 0);
+      const staffProfit = salesTotal - staffCOGS;
       const billsCount = staffSales.length;
       
       let cashTotal = 0;
@@ -17241,6 +18496,9 @@ const DashboardManager = {
           </td>
           <td class="p-3 text-right font-mono font-black ${salesTotal > 0 ? 'text-sky-400' : 'text-slate-500'}">
             ${formatLKR(salesTotal)}
+          </td>
+          <td class="p-3 text-right font-mono font-bold ${staffProfit > 0 ? 'text-emerald-400' : (staffProfit < 0 ? 'text-rose-400' : 'text-slate-500')}">
+            ${formatLKR(staffProfit)}
           </td>
           <td class="p-3 text-right font-mono font-bold ${netCashInDrawer > 0 ? 'text-emerald-400' : 'text-slate-500'}">
             ${formatLKR(netCashInDrawer)}
@@ -17477,7 +18735,7 @@ const DashboardManager = {
         }
 
         const payMap = { cash: 0, card: 0, bank: 0, credit: 0 };
-        const chartSales = (daySales && daySales.length > 0) ? daySales : allSales;
+        const chartSales = daySales || [];
         chartSales.forEach(s => {
           const method = s.paymentMethod || 'cash';
           if (method === 'split') {
@@ -17725,10 +18983,15 @@ const App = {
       seedDatabaseIfEmpty().catch(e => console.warn('[App] Background seed notice:', e));
     } catch (e) {}
 
-    // 4. Init Sound Manager setting safely
+    // 4. Init Sound Manager & MRP Display setting safely
     try {
       const beepVal = await getSetting('beep_sound_enabled', true);
       SoundManager.enabled = beepVal === true || beepVal === 'true';
+    } catch (e) {}
+    try {
+      if (typeof window.syncMrpSettingFromDb === 'function') {
+        await syncMrpSettingFromDb();
+      }
     } catch (e) {}
 
     // 5. Init Shift Manager safely
@@ -18107,6 +19370,15 @@ const App = {
 
     const updateTime = () => {
       const now = new Date();
+      const currentDateStr = typeof window.getLocalDateStr === 'function'
+        ? getLocalDateStr(now)
+        : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+      if (this._lastClockDateStr && this._lastClockDateStr !== currentDateStr) {
+        this.handleDayRollover(currentDateStr);
+      }
+      this._lastClockDateStr = currentDateStr;
+
       if (clockEl) {
         clockEl.textContent = now.toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       }
@@ -18127,7 +19399,26 @@ const App = {
       }
     };
     updateTime();
-    setInterval(updateTime, 1000);
+    if (!this._clockTimer) {
+      this._clockTimer = setInterval(updateTime, 1000);
+    }
+  },
+
+  handleDayRollover(newDateStr) {
+    console.log('[App] New calendar day detected! Resetting daily views to:', newDateStr);
+    try {
+      if (window.DashboardManager && typeof DashboardManager.resetForNewDay === 'function') {
+        DashboardManager.resetForNewDay(newDateStr, this.currentTab === 'dashboard');
+      }
+      if (window.ExpenseManager && typeof ExpenseManager.resetForNewDay === 'function') {
+        ExpenseManager.resetForNewDay(newDateStr, this.currentTab === 'expenses');
+      }
+      if (window.ReportsManager && typeof ReportsManager.resetForNewDay === 'function') {
+        ReportsManager.resetForNewDay(newDateStr, this.currentTab === 'reports');
+      }
+    } catch (e) {
+      console.warn('[App] Day rollover reset notice:', e);
+    }
   },
 
   registerServiceWorker() {

@@ -7,20 +7,67 @@ const ReportsManager = {
   currentRange: 'today', // 'today', 'yesterday', '7days', '30days', 'month', 'all', 'custom'
   startDate: null,
   endDate: null,
+  lastKnownToday: null,
   charts: {},
+
+  getDateStr(d) {
+    if (!d) return '';
+    if (typeof window.getLocalDateStr === 'function') return getLocalDateStr(d);
+    const dateObj = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return typeof d === 'string' ? d.slice(0, 10) : '';
+    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+  },
 
   async init() {
     this.setupDateFilters();
     await this.generateReports();
   },
 
+  resetForNewDay(newDateStr, shouldRender = true) {
+    const today = newDateStr || this.getDateStr(new Date());
+    this.lastKnownToday = today;
+    this.currentRange = 'today';
+    const fromInput = document.getElementById('reportDateFrom');
+    const toInput = document.getElementById('reportDateTo');
+    const monthInput = document.getElementById('reportMonthPicker');
+    if (fromInput) fromInput.value = today;
+    if (toInput) toInput.value = today;
+    if (monthInput) monthInput.value = today.slice(0, 7);
+    this._updateRangeButtonUI('today');
+    if (shouldRender) this.generateReports();
+  },
+
+  _updateRangeButtonUI(activeRange) {
+    document.querySelectorAll('.report-range-btn').forEach(btn => {
+      if (btn.getAttribute('data-range') === activeRange) {
+        btn.classList.add('bg-sky-600', 'text-white', 'font-bold');
+        btn.classList.remove('bg-slate-800', 'text-slate-300', 'font-medium');
+      } else {
+        btn.classList.remove('bg-sky-600', 'text-white', 'font-bold');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'font-medium');
+      }
+    });
+  },
+
   setupDateFilters() {
     const fromInput = document.getElementById('reportDateFrom');
     const toInput = document.getElementById('reportDateTo');
-    const today = new Date().toISOString().slice(0, 10);
+    const monthInput = document.getElementById('reportMonthPicker');
+    const today = this.getDateStr(new Date());
 
-    if (fromInput && !fromInput.value) fromInput.value = today;
-    if (toInput && !toInput.value) toInput.value = today;
+    // Auto-reset to Today when a new calendar day starts
+    if (!this.lastKnownToday || this.lastKnownToday !== today) {
+      this.lastKnownToday = today;
+      this.currentRange = 'today';
+      if (fromInput) fromInput.value = today;
+      if (toInput) toInput.value = today;
+      if (monthInput) monthInput.value = today.slice(0, 7);
+      this._updateRangeButtonUI('today');
+    } else {
+      if (fromInput && !fromInput.value) fromInput.value = today;
+      if (toInput && !toInput.value) toInput.value = today;
+      if (monthInput && !monthInput.value) monthInput.value = today.slice(0, 7);
+    }
   },
 
   setReportType(type) {
@@ -39,89 +86,100 @@ const ReportsManager = {
 
   setRange(range) {
     this.currentRange = range;
-    document.querySelectorAll('.report-range-btn').forEach(btn => {
-      if (btn.getAttribute('data-range') === range) {
-        btn.classList.add('bg-sky-600', 'text-white');
-        btn.classList.remove('bg-slate-800', 'text-slate-300');
-      } else {
-        btn.classList.remove('bg-sky-600', 'text-white');
-        btn.classList.add('bg-slate-800', 'text-slate-300');
-      }
-    });
+    this._updateRangeButtonUI(range);
 
     const now = new Date();
+    const todayStr = this.getDateStr(now);
     const fromInput = document.getElementById('reportDateFrom');
     const toInput = document.getElementById('reportDateTo');
+    const monthInput = document.getElementById('reportMonthPicker');
 
     if (range === 'today') {
-      const todayStr = now.toISOString().slice(0, 10);
       if (fromInput) fromInput.value = todayStr;
       if (toInput) toInput.value = todayStr;
+      if (monthInput) monthInput.value = todayStr.slice(0, 7);
     } else if (range === 'yesterday') {
-      const yest = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+      const yest = this.getDateStr(new Date(now.getTime() - 86400000));
       if (fromInput) fromInput.value = yest;
       if (toInput) toInput.value = yest;
     } else if (range === '7days') {
-      const past7 = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+      const past7 = this.getDateStr(new Date(now.getTime() - 7 * 86400000));
       if (fromInput) fromInput.value = past7;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     } else if (range === '30days') {
-      const past30 = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+      const past30 = this.getDateStr(new Date(now.getTime() - 30 * 86400000));
       if (fromInput) fromInput.value = past30;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     } else if (range === 'month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      const firstDay = this.getDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+      const lastDay = this.getDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0));
       if (fromInput) fromInput.value = firstDay;
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = lastDay;
+      if (monthInput) monthInput.value = todayStr.slice(0, 7);
     } else if (range === 'all') {
       if (fromInput) fromInput.value = '2020-01-01';
-      if (toInput) toInput.value = now.toISOString().slice(0, 10);
+      if (toInput) toInput.value = todayStr;
     }
 
     this.generateReports();
   },
 
+  onCustomDateChange() {
+    this.currentRange = 'custom';
+    this._updateRangeButtonUI('');
+    this.generateReports();
+  },
+
+  onMonthPick(monthStr) {
+    if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return;
+    const [y, m] = monthStr.split('-').map(Number);
+    const firstDay = this.getDateStr(new Date(y, m - 1, 1));
+    const lastDay = this.getDateStr(new Date(y, m, 0));
+    const fromInput = document.getElementById('reportDateFrom');
+    const toInput = document.getElementById('reportDateTo');
+    if (fromInput) fromInput.value = firstDay;
+    if (toInput) toInput.value = lastDay;
+    this.currentRange = 'month';
+    this._updateRangeButtonUI('month');
+    this.generateReports();
+  },
+
   getDateBounds() {
-    const fromVal = document.getElementById('reportDateFrom')?.value;
-    const toVal = document.getElementById('reportDateTo')?.value;
+    const todayStr = this.getDateStr(new Date());
+    const fromVal = document.getElementById('reportDateFrom')?.value || todayStr;
+    const toVal = document.getElementById('reportDateTo')?.value || todayStr;
 
-    let start = fromVal ? new Date(`${fromVal}T00:00:00`) : new Date(0);
-    let end = toVal ? new Date(`${toVal}T23:59:59`) : new Date();
+    let start = new Date(`${fromVal}T00:00:00`);
+    let end = new Date(`${toVal}T23:59:59`);
 
-    return { start, end, fromStr: fromVal || 'Beginning', toStr: toVal || 'Today' };
+    return { start, end, fromStr: fromVal, toStr: toVal };
   },
 
   async generateReports() {
-    const { start, end } = this.getDateBounds();
+    const { start, end, fromStr, toStr } = this.getDateBounds();
     const allSales = await db.sales.toArray();
     const allSaleItems = await db.saleItems.toArray();
-    const allExpenses = await db.expenses.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
     const allSuppliers = await db.suppliers.toArray();
     const allPurchases = await db.purchases.toArray();
     const allReturns = await db.returns.toArray();
 
-    // Filter by Date
-    const filteredSales = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
-    });
+    // Filter by Date (using consistent local YYYY-MM-DD bounds)
+    const inRange = (rawDate) => {
+      const ds = this.getDateStr(rawDate);
+      return ds && ds >= fromStr && ds <= toStr;
+    };
+
+    const filteredSales = allSales.filter(s => inRange(s.timestamp || s.date));
 
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
-    const filteredExpenses = allExpenses.filter(e => {
-      const d = new Date(`${e.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
-    const filteredPurchases = allPurchases.filter(p => {
-      const d = new Date(`${p.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
-    const filteredReturns = allReturns.filter(r => {
-      const d = new Date(`${r.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
+    const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
+    const filteredPurchases = allPurchases.filter(p => inRange(p.date || p.timestamp));
+    const filteredReturns = allReturns.filter(r => inRange(r.date || r.timestamp));
 
     // KPI Calculations
     const totalRevenue = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
@@ -512,6 +570,38 @@ const ReportsManager = {
           </tbody>
         </table>
       `;
+    } else if (type === 'expenses_report') {
+      if (titleEl) titleEl.textContent = 'Expenses & Wages Breakdown (වියදම් විස්තරය)';
+      const sortedExp = [...data.expenses].sort((a, b) => this.getDateStr(b.date || b.timestamp).localeCompare(this.getDateStr(a.date || a.timestamp)));
+      html = `
+        <div class="p-3 bg-slate-850 border-b border-slate-800 flex flex-wrap justify-between items-center text-xs font-mono px-4 gap-2">
+          <div>Total Entries: <strong class="text-sky-400">${sortedExp.length}</strong></div>
+          <div>Total Period Expenses: <strong class="text-rose-400">${formatLKR(data.totalExpenses)}</strong></div>
+        </div>
+        <table class="w-full text-left">
+          <thead class="bg-slate-850 text-slate-400 uppercase text-[11px] font-bold border-b border-slate-800">
+            <tr>
+              <th class="p-3">Date</th>
+              <th class="p-3">Description</th>
+              <th class="p-3">Category</th>
+              <th class="p-3 text-right">Amount (LKR)</th>
+              <th class="p-3">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedExp.length === 0 ? `<tr><td colspan="5" class="text-center py-6 text-slate-500">No expenses recorded in this period.</td></tr>` :
+              sortedExp.map(e => `
+                <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
+                  <td class="p-3 font-mono text-slate-400">${this.getDateStr(e.date || e.timestamp)}</td>
+                  <td class="p-3 font-bold text-slate-100">${e.title || '-'}</td>
+                  <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-sky-300 border border-slate-700">${e.category || 'Other'}</span></td>
+                  <td class="p-3 text-right font-mono font-bold text-rose-400">${formatLKR(e.amount)}</td>
+                  <td class="p-3 text-slate-400 text-[11px]">${e.notes || '-'}</td>
+                </tr>
+              `).join('')}
+          </tbody>
+        </table>
+      `;
     }
 
     container.innerHTML = html;
@@ -527,12 +617,12 @@ const ReportsManager = {
       const dayMap = {};
       const dayLabels = [];
       for (let i = 6; i >= 0; i--) {
-        const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+        const d = this.getDateStr(new Date(Date.now() - i * 86400000));
         dayLabels.push(d);
         dayMap[d] = 0;
       }
       sales.forEach(s => {
-        const d = s.timestamp.slice(0, 10);
+        const d = this.getDateStr(s.timestamp || s.date);
         if (dayMap[d] !== undefined) dayMap[d] += Number(s.grandTotal) || 0;
       });
 
@@ -610,20 +700,20 @@ const ReportsManager = {
 
     const allSales = await db.sales.toArray();
     const allSaleItems = await db.saleItems.toArray();
-    const allExpenses = await db.expenses.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
 
-    const filteredSales = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
-    });
+    const inRange = (rawDate) => {
+      const ds = this.getDateStr(rawDate);
+      return ds && ds >= fromStr && ds <= toStr;
+    };
+
+    const filteredSales = allSales.filter(s => inRange(s.timestamp || s.date));
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
-    const filteredExpenses = allExpenses.filter(e => {
-      const d = new Date(`${e.date}T00:00:00`);
-      return d >= start && d <= end;
-    });
+    const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
 
     const totalSales = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     let totalCOGS = 0;
@@ -645,7 +735,8 @@ const ReportsManager = {
       monthly_profit: 'PROFIT & LOSS (P&L) FINANCIAL STATEMENT',
       stock_valuation: 'STOCK VALUATION & INVENTORY AUDIT REPORT',
       customer_credit: 'CUSTOMER CREDIT ACCOUNTS & BALANCES REPORT',
-      cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT'
+      cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT',
+      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT'
     };
 
     // Prepare company map if needed for A4
@@ -800,6 +891,27 @@ const ReportsManager = {
                 </tr>
               `).join('')}
             </tbody>
+          ` : this.currentReportType === 'expenses_report' ? `
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th style="text-align: right;">Amount (LKR)</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filteredExpenses.map(e => `
+                <tr>
+                  <td style="font-family: monospace;">${this.getDateStr(e.date || e.timestamp)}</td>
+                  <td><strong>${e.title || '-'}</strong></td>
+                  <td>${e.category || 'Other'}</td>
+                  <td style="text-align: right; font-family: monospace; font-weight: bold; color: #dc2626;">${formatLKR(e.amount)}</td>
+                  <td>${e.notes || '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
           ` : `
             <thead>
               <tr>
@@ -848,11 +960,11 @@ const ReportsManager = {
 
   // Export CSV
   async exportSalesCSV() {
-    const { start, end, fromStr, toStr } = this.getDateBounds();
+    const { fromStr, toStr } = this.getDateBounds();
     const allSales = await db.sales.toArray();
     const filtered = allSales.filter(s => {
-      const t = new Date(s.timestamp);
-      return t >= start && t <= end;
+      const ds = this.getDateStr(s.timestamp || s.date);
+      return ds && ds >= fromStr && ds <= toStr;
     });
 
     let csv = 'Invoice No,Date,Cashier,Customer,Payment Method,Subtotal,Discount,Tax,Grand Total\n';
