@@ -429,7 +429,9 @@ const ExpenseManager = {
       return;
     }
 
-    tbody.innerHTML = expenses.map(e => `
+    tbody.innerHTML = expenses.map(e => {
+      const safeId = String(e.id).replace(/'/g, "\\'");
+      return `
       <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs transition">
         <td class="p-3 font-mono text-slate-400">${this.getDateStr(e.date || e.timestamp)}</td>
         <td class="p-3 font-semibold text-slate-100">${e.title}</td>
@@ -441,12 +443,13 @@ const ExpenseManager = {
         <td class="p-3 font-mono font-bold text-rose-400 text-right">${formatLKR(e.amount)}</td>
         <td class="p-3 text-slate-400 text-[11px]">${e.notes || '-'}</td>
         <td class="p-3 text-right">
-          <button onclick="ExpenseManager.deleteExpense(${e.id})" class="p-1.5 text-rose-400 hover:bg-rose-950 rounded transition" title="Delete">
+          <button type="button" onclick="ExpenseManager.deleteExpense('${safeId}')" class="p-1.5 text-rose-400 hover:bg-rose-950 rounded transition cursor-pointer" title="Delete">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   },
 
   async openAddExpenseModal() {
@@ -507,7 +510,18 @@ const ExpenseManager = {
 
   async deleteExpense(id) {
     if (confirm('මෙම වියදම් සටහන මැකීමට ඔබට සහතිකද? (Delete this expense entry?)')) {
-      await db.expenses.delete(id);
+      let targetId = id;
+      let existing = await db.expenses.get(id);
+      if (!existing && !isNaN(Number(id))) {
+        existing = await db.expenses.get(Number(id));
+        if (existing) targetId = Number(id);
+      }
+      if (!existing) {
+        const all = await db.expenses.toArray();
+        existing = all.find(x => String(x.id) === String(id));
+        if (existing) targetId = existing.id;
+      }
+      await db.expenses.delete(targetId);
       await this.renderExpensesTable();
       await this.renderExpenseSummary();
       if (window.DashboardManager) {

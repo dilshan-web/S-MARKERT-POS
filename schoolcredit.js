@@ -508,8 +508,8 @@ const SchoolCreditManager = {
 
     alert(`පාසල් එළවළු ණය සටහන් කිරීම සාර්ථකයි!\n\n- පාසල: ${school.name}\n- බාරගත් දෙමාපියන්: ${parentName}\n- එළවළු: ${itemsDesc}\n- ණය මුදල: Rs. ${formatLKR(amount)}\n- සමස්ත හිඟ ශේෂය: Rs. ${formatLKR(newBal)}`);
 
-    if (window.SMSManager) {
-      await SMSManager.notifyDirectCredit({
+    if (window.SMSManager && typeof SMSManager.offerDirectCreditSms === 'function') {
+      SMSManager.offerDirectCreditSms({
         customerId: school.id,
         customerName: school.name,
         phone: parentPhone || school.phone,

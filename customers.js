@@ -669,13 +669,8 @@ const CustomerManager = {
     SoundManager.playCashDrawer();
     SoundManager.playSuccessChime();
 
-    // 4. Print Thermal Credit Payment Receipt
+    // 4. Print Thermal Credit Payment Receipt (User can click 'Send SMS' on receipt modal)
     await this.showCreditReceiptModal(paymentRecord);
-
-    // 5. Auto-trigger Credit Payment SMS if enabled
-    if (window.SMSManager) {
-      await SMSManager.notifyCreditPayment(paymentRecord);
-    }
   },
 
   async showCreditReceiptModal(record) {
@@ -952,8 +947,8 @@ const CustomerManager = {
 
     alert(`රු. ${formatLKR(amount)} ක ණය මුදල ${cust.name} ගිණුමට සාර්ථකව එකතු කරන ලදී!\nනව ණය ශේෂය: ${formatLKR(newBal)}`);
 
-    if (window.SMSManager) {
-      await SMSManager.notifyDirectCredit({
+    if (window.SMSManager && typeof SMSManager.offerDirectCreditSms === 'function') {
+      SMSManager.offerDirectCreditSms({
         customerId: cust.id,
         customerName: cust.name,
         phone: cust.phone,

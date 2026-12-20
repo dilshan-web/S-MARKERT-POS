@@ -166,6 +166,7 @@ const ReportsManager = {
     const allSuppliers = await db.suppliers.toArray();
     const allPurchases = await db.purchases.toArray();
     const allReturns = await db.returns.toArray();
+    const allShifts = db.shifts ? await db.shifts.toArray() : [];
 
     // Filter by Date (using consistent local YYYY-MM-DD bounds)
     const inRange = (rawDate) => {
@@ -180,6 +181,7 @@ const ReportsManager = {
     const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
     const filteredPurchases = allPurchases.filter(p => inRange(p.date || p.timestamp));
     const filteredReturns = allReturns.filter(r => inRange(r.date || r.timestamp));
+    const filteredCashFlow = allShifts.filter(s => s.entryType === 'cashflow' && inRange(s.date || s.startTime));
 
     // KPI Calculations
     const totalRevenue = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
@@ -228,6 +230,7 @@ const ReportsManager = {
       suppliers: allSuppliers,
       purchases: filteredPurchases,
       returns: filteredReturns,
+      cashFlow: filteredCashFlow,
       totalRevenue,
       totalCOGS,
       grossProfit,
@@ -602,6 +605,57 @@ const ReportsManager = {
           </tbody>
         </table>
       `;
+    } else if (type === 'cashflow_report') {
+      if (titleEl) titleEl.textContent = 'Cash-Flow Day Closing P&L Report (මුදල් ප්‍රවාහ ලාභ/අලාභ)';
+      const sortedCF = [...(data.cashFlow || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      const totEstSales = sortedCF.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+      const totOutflows = sortedCF.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+      const totProfit = sortedCF.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+      html = `
+        <div class="p-3 bg-slate-850 border-b border-slate-800 flex flex-wrap justify-between items-center text-xs font-mono px-4 gap-2">
+          <div>Days Recorded: <strong class="text-amber-400">${sortedCF.length}</strong></div>
+          <div>Est. Sales: <strong class="text-sky-400">${formatLKR(Math.max(0, totEstSales))}</strong></div>
+          <div>Total Outflows: <strong class="text-rose-400">${formatLKR(totOutflows)}</strong></div>
+          <div>Net P&amp;L: <strong class="${totProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${totProfit >= 0 ? '+' : ''}${formatLKR(totProfit)}</strong></div>
+        </div>
+        <table class="w-full text-left">
+          <thead class="bg-slate-850 text-slate-400 uppercase text-[11px] font-bold border-b border-slate-800">
+            <tr>
+              <th class="p-3">Date</th>
+              <th class="p-3 text-right">Open+Mkt</th>
+              <th class="p-3 text-right">Mkt Cash</th>
+              <th class="p-3 text-right">Mkt Purch</th>
+              <th class="p-3 text-right">Supp Bills</th>
+              <th class="p-3 text-right">Salaries</th>
+              <th class="p-3 text-right">Other Exp</th>
+              <th class="p-3 text-right">Est. Sales</th>
+              <th class="p-3 text-right">Hand Cash</th>
+              <th class="p-3 text-right">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedCF.length === 0 ? `<tr><td colspan="10" class="text-center py-6 text-slate-500">No Cash-Flow P&amp;L entries in this period.</td></tr>` :
+              sortedCF.map(c => {
+                const startP = Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0;
+                const p = Number(c.netCashProfit) || 0;
+                return `
+                  <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs font-mono">
+                    <td class="p-3 font-bold text-slate-200">${c.date}</td>
+                    <td class="p-3 text-right text-slate-300">${formatLKR(startP)}</td>
+                    <td class="p-3 text-right text-teal-300">${formatLKR(c.marketCashTaken || 0)}</td>
+                    <td class="p-3 text-right text-amber-300">${formatLKR(c.marketPurchases || 0)}</td>
+                    <td class="p-3 text-right text-rose-300">${formatLKR(c.supplierCreditPaid || 0)}</td>
+                    <td class="p-3 text-right text-orange-300">${formatLKR(c.salariesPaid || 0)}</td>
+                    <td class="p-3 text-right text-pink-300">${formatLKR(c.otherExpenses || 0)}</td>
+                    <td class="p-3 text-right font-bold text-sky-400">${formatLKR(Math.max(0, c.impliedSales || 0))}</td>
+                    <td class="p-3 text-right font-bold text-slate-100">${formatLKR(c.closingHandCash || 0)}</td>
+                    <td class="p-3 text-right font-black ${p >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${p >= 0 ? '+' : ''}${formatLKR(p)}</td>
+                  </tr>
+                `;
+              }).join('')}
+          </tbody>
+        </table>
+      `;
     }
 
     container.innerHTML = html;
@@ -704,6 +758,7 @@ const ReportsManager = {
     const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
+    const allShifts = db.shifts ? await db.shifts.toArray() : [];
 
     const inRange = (rawDate) => {
       const ds = this.getDateStr(rawDate);
@@ -714,6 +769,15 @@ const ReportsManager = {
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
     const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
+    const filteredCashFlow = allShifts.filter(s => s.entryType === 'cashflow' && inRange(s.date || s.startTime)).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    if (this.currentReportType === 'cashflow_report' && window.ShiftManager && typeof ShiftManager.downloadMonthlyCashFlowA4PDF === 'function') {
+      const monthMatch = (fromStr && fromStr.length >= 7 && fromStr.slice(0, 7) === toStr.slice(0, 7))
+        ? fromStr.slice(0, 7)
+        : this.getDateStr(new Date()).slice(0, 7);
+      await ShiftManager.downloadMonthlyCashFlowA4PDF(monthMatch);
+      return;
+    }
 
     const totalSales = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     let totalCOGS = 0;
@@ -736,7 +800,8 @@ const ReportsManager = {
       stock_valuation: 'STOCK VALUATION & INVENTORY AUDIT REPORT',
       customer_credit: 'CUSTOMER CREDIT ACCOUNTS & BALANCES REPORT',
       cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT',
-      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT'
+      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT',
+      cashflow_report: 'CASH-FLOW DAY CLOSING P&L REPORT'
     };
 
     // Prepare company map if needed for A4
@@ -946,6 +1011,43 @@ const ReportsManager = {
         </div>
       </div>
     `;
+
+    const printWin = window.open('', '_blank', 'width=920,height=720,top=40,left=60');
+    if (printWin) {
+      const openScript = '<' + 'script>';
+      const closeScript = '<' + '/script>';
+      printWin.document.open();
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Report_${this.currentReportType}_${fromStr}_to_${toStr}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 14px; background: #fff; color: #0f172a; font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; font-size: 11px; line-height: 1.4; }
+  .a4-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  .a4-table th { background: #f1f5f9; border-top: 1px solid #94a3b8; border-bottom: 2px solid #475569; padding: 6px 8px; text-align: left; font-weight: 700; color: #1e293b; }
+  .a4-table td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; color: #334155; }
+  .a4-table tr:nth-child(even) td { background: #f8fafc; }
+  @media print { body { padding: 0; } }
+</style>
+</head>
+<body>
+  ${htmlContent}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 150);
+    };
+  ${closeScript}
+</body>
+</html>`);
+      printWin.document.close();
+      return;
+    }
 
     const printArea = document.getElementById('a4ReportPrintArea');
     if (printArea) {

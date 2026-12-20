@@ -257,47 +257,39 @@ const ShiftManager = {
     const storeNameSi = await getSetting('store_name_si', '');
 
     const htmlContent = `
-      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
-        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
-        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
-        <div class="text-xs mt-1">*** SHIFT Z-REPORT / CLOSING SLIP ***</div>
-        <div class="text-[11px]">Shift ID: #${shift.id}</div>
+      <div style="text-align:center; padding-bottom:6px; border-bottom:1.5px dashed #000; font-family:monospace;">
+        ${storeName ? `<h2 style="font-size:15px; font-weight:800; text-transform:uppercase; margin:0;">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div style="font-size:11px; font-weight:700;">${storeNameSi}</div>` : ''}
+        <div style="font-size:11px; margin-top:3px; font-weight:700;">*** SHIFT Z-REPORT / CLOSING SLIP ***</div>
+        <div style="font-size:10.5px;">Shift ID: #${shift.id}</div>
       </div>
-      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
-        <div class="flex justify-between"><span>Cashier:</span><strong>${shift.cashierName}</strong></div>
-        <div class="flex justify-between"><span>Started:</span><span>${new Date(shift.startTime).toLocaleString()}</span></div>
-        <div class="flex justify-between"><span>Closed:</span><span>${new Date(shift.endTime).toLocaleString()}</span></div>
-        <div class="flex justify-between"><span>Total Invoices:</span><strong>${shift.salesCount || 0}</strong></div>
+      <div style="padding:5px 0; font-size:10.5px; font-family:monospace; border-bottom:1px dashed #000; line-height:1.4;">
+        <div style="display:flex; justify-content:space-between;"><span>Cashier:</span><strong>${shift.cashierName || 'Cashier'}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span>Started:</span><span>${new Date(shift.startTime).toLocaleString()}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Closed:</span><span>${new Date(shift.endTime).toLocaleString()}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Total Invoices:</span><strong>${shift.salesCount || 0}</strong></div>
       </div>
-      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
-        <div class="flex justify-between"><span>Starting Float:</span><span>${formatLKR(shift.startingFloat)}</span></div>
-        <div class="flex justify-between"><span>Cash Sales:</span><span>${formatLKR(shift.cashSales)}</span></div>
-        <div class="flex justify-between"><span>Card Sales:</span><span>${formatLKR(shift.cardSales)}</span></div>
-        <div class="flex justify-between"><span>QR / Bank Sales:</span><span>${formatLKR(shift.bankSales || 0)}</span></div>
-        <div class="flex justify-between"><span>Credit Sales:</span><span>${formatLKR(shift.creditSales || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Expected Drawer Cash:</span><span>${formatLKR(shift.expectedCash)}</span></div>
-        <div class="flex justify-between font-bold"><span>Actual Cash Counted:</span><span>${formatLKR(shift.actualCash)}</span></div>
-        <div class="flex justify-between text-sm font-black border-t border-slate-900 pt-1 ${shift.variance < 0 ? 'text-rose-700' : 'text-slate-900'}">
+      <div style="padding:5px 0; font-size:11px; font-family:monospace; line-height:1.45; border-bottom:1.5px solid #000;">
+        <div style="display:flex; justify-content:space-between;"><span>Starting Float:</span><span>${formatLKR(shift.startingFloat || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Cash Sales:</span><span>${formatLKR(shift.cashSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Card Sales:</span><span>${formatLKR(shift.cardSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>QR / Bank Sales:</span><span>${formatLKR(shift.bankSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Credit Sales:</span><span>${formatLKR(shift.creditSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Expected Drawer Cash:</span><span>${formatLKR(shift.expectedCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700;"><span>Actual Cash Counted:</span><span>${formatLKR(shift.actualCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; border-top:1.5px solid #000; padding-top:3px; margin-top:3px;">
           <span>VARIANCE:</span>
-          <span>${shift.variance > 0 ? '+' : ''}${formatLKR(shift.variance)}</span>
+          <span>${(shift.variance || 0) > 0 ? '+' : ''}${formatLKR(shift.variance || 0)}</span>
         </div>
       </div>
-      ${shift.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${shift.notes}</div>` : ''}
-      <div class="text-center pt-4 text-xs font-mono">
+      ${shift.notes ? `<div style="font-size:10px; font-style:italic; padding:4px 0; font-family:monospace;">Notes: ${shift.notes}</div>` : ''}
+      <div style="text-align:center; padding-top:14px; font-size:11px; font-family:monospace;">
         <div>Cashier Signature: __________________</div>
-        <div class="mt-3">Manager Signature: __________________</div>
+        <div style="margin-top:14px;">Manager Signature: __________________</div>
       </div>
     `;
 
-    const printArea = document.getElementById('thermalReceiptPrintArea');
-    if (printArea) {
-      printArea.innerHTML = htmlContent;
-      document.body.classList.add('printing-receipt');
-      window.print();
-      setTimeout(() => {
-        document.body.classList.remove('printing-receipt');
-      }, 1000);
-    }
+    await this._printThermalSlip(htmlContent, `Shift Z-Report #${shift.id}`);
   },
 
   async renderShiftsHistory() {
@@ -333,13 +325,14 @@ const ShiftManager = {
     }
 
     tbody.innerHTML = shifts.map(s => {
+      const safeId = String(s.id).replace(/'/g, "\\'");
       if (s.entryType === 'cashflow') {
         const profit = Number(s.netCashProfit) || 0;
         const isProfit = profit >= 0;
         return `
           <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs bg-amber-950/10">
             <td class="p-3">
-              <div class="font-mono font-bold text-amber-400">#${s.id}</div>
+              <div class="font-mono font-bold text-amber-400 text-[11px]">#${String(s.id).slice(-6)}</div>
               <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-700">CASH-FLOW P&amp;L</span>
             </td>
             <td class="p-3">
@@ -362,8 +355,8 @@ const ShiftManager = {
               <div class="text-[9px] font-sans font-bold">${isProfit ? 'PROFIT (ලාභය)' : 'LOSS (අලාභය)'}</div>
             </td>
             <td class="p-3 text-center whitespace-nowrap space-x-1">
-              <button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Print Cash-Flow Slip">🖨️</button>
-              <button onclick="ShiftManager.deleteCashFlowEntry(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition" title="Delete Entry">🗑️</button>
+              <button type="button" onclick="ShiftManager.reprintShiftOrCashFlow('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition cursor-pointer" title="Print Cash-Flow Slip">🖨️</button>
+              <button type="button" onclick="ShiftManager.deleteCashFlowEntry('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition cursor-pointer" title="Delete Entry">🗑️</button>
             </td>
           </tr>
         `;
@@ -373,7 +366,7 @@ const ShiftManager = {
       return `
         <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
           <td class="p-3">
-            <div class="font-mono font-bold text-sky-400">#${s.id}</div>
+            <div class="font-mono font-bold text-sky-400 text-[11px]">#${String(s.id).slice(-6)}</div>
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'}">${(s.status || 'closed').toUpperCase()}</span>
           </td>
           <td class="p-3">
@@ -388,7 +381,7 @@ const ShiftManager = {
             ${s.status === 'closed' ? `${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}` : 'Open'}
           </td>
           <td class="p-3 text-center whitespace-nowrap">
-            ${s.status === 'closed' ? `<button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Reprint Z-Report">🖨️</button>` : `<button onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold">Close</button>`}
+            ${s.status === 'closed' ? `<button type="button" onclick="ShiftManager.reprintShiftOrCashFlow('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition cursor-pointer" title="Reprint Z-Report">🖨️</button>` : `<button type="button" onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer">Close</button>`}
           </td>
         </tr>
       `;
@@ -669,9 +662,25 @@ const ShiftManager = {
     await this.printCashFlowSlip(record);
   },
 
+  async _findShiftById(shiftId) {
+    if (shiftId === undefined || shiftId === null) return null;
+    let shift = await db.shifts.get(shiftId);
+    if (!shift && !isNaN(Number(shiftId))) {
+      shift = await db.shifts.get(Number(shiftId));
+    }
+    if (!shift) {
+      const all = await db.shifts.toArray();
+      shift = all.find(x => String(x.id) === String(shiftId));
+    }
+    return shift || null;
+  },
+
   async reprintShiftOrCashFlow(shiftId) {
-    const shift = await db.shifts.get(shiftId);
-    if (!shift) return;
+    const shift = await this._findShiftById(shiftId);
+    if (!shift) {
+      alert('Record not found! (සටහන හමු නොවීය)');
+      return;
+    }
     if (shift.entryType === 'cashflow') {
       await this.printCashFlowSlip(shift);
     } else {
@@ -680,12 +689,102 @@ const ShiftManager = {
   },
 
   async deleteCashFlowEntry(shiftId) {
+    const shift = await this._findShiftById(shiftId);
+    if (!shift) {
+      alert('Record not found! (සටහන හමු නොවීය)');
+      return;
+    }
     if (!confirm('මෙම Cash-Flow P&L සටහන මකා දමන්නද? (Delete this Cash-Flow closing record?)')) return;
-    await db.shifts.delete(shiftId);
+    await db.shifts.delete(shift.id || shiftId);
     await this.renderShiftsHistory();
     if (window.DashboardManager) {
       DashboardManager.renderDashboard().catch(() => {});
     }
+    if (window.SoundManager) SoundManager.playSuccessChime();
+  },
+
+  async _printThermalSlip(htmlContent, docTitle = 'Slip') {
+    const thermalWidth = await getSetting('thermal_width', '80mm');
+    const is58mm = thermalWidth === '58mm';
+    const receiptWidth = is58mm ? '48mm' : '70mm';
+    const baseFontSize = is58mm ? '10px' : '11px';
+
+    const printArea = document.getElementById('thermalReceiptPrintArea');
+    if (printArea) {
+      printArea.innerHTML = htmlContent;
+      if (is58mm) document.body.classList.add('printer-58mm');
+      else document.body.classList.remove('printer-58mm');
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
+    if (isMobile) {
+      let overlay = document.getElementById('mobilePrintOverlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'mobilePrintOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:99999;overflow:auto;padding:8mm;display:flex;flex-direction:column;align-items:center;';
+        document.body.appendChild(overlay);
+      }
+      overlay.innerHTML = htmlContent;
+      overlay.style.display = 'flex';
+      document.body.classList.add('printing-receipt');
+      setTimeout(() => {
+        window.print();
+        setTimeout(() => {
+          document.body.classList.remove('printing-receipt');
+          overlay.innerHTML = '';
+          overlay.style.display = 'none';
+        }, 1200);
+      }, 150);
+      return;
+    }
+
+    const printWin = window.open('', '_blank', 'width=380,height=620,top=80,left=120');
+    if (!printWin) {
+      document.body.classList.add('printing-receipt');
+      window.print();
+      setTimeout(() => document.body.classList.remove('printing-receipt'), 1000);
+      return;
+    }
+
+    const openScript = '<' + 'script>';
+    const closeScript = '<' + '/script>';
+    printWin.document.open();
+    printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${docTitle}</title>
+<style>
+  @page { margin: 0; size: auto; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color: #000000 !important; }
+  body {
+    background: #ffffff;
+    color: #000000 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Sinhala", "Iskoola Pota", Arial, sans-serif;
+    font-size: ${baseFontSize};
+    font-weight: 600;
+    line-height: 1.35;
+    padding: 3mm 4mm 6mm 4mm;
+    width: ${receiptWidth};
+    margin: 0 auto;
+  }
+</style>
+</head>
+<body>
+  ${htmlContent}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+        setTimeout(function() { window.close(); }, 600);
+      }, 100);
+    };
+  ${closeScript}
+</body>
+</html>`);
+    printWin.document.close();
   },
 
   async printCashFlowSlip(cf) {
@@ -694,56 +793,251 @@ const ShiftManager = {
     const isProfit = (Number(cf.netCashProfit) || 0) >= 0;
 
     const htmlContent = `
-      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
-        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
-        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
-        <div class="text-xs mt-1 font-bold">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
-        <div class="text-[11px]">Ref #${cf.id} &bull; Date: ${cf.date}</div>
+      <div style="text-align:center; padding-bottom:6px; border-bottom:1.5px dashed #000; font-family:monospace;">
+        ${storeName ? `<h2 style="font-size:15px; font-weight:800; text-transform:uppercase; margin:0;">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div style="font-size:11px; font-weight:700;">${storeNameSi}</div>` : ''}
+        <div style="font-size:11px; margin-top:3px; font-weight:700;">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
+        <div style="font-size:10.5px;">Ref #${String(cf.id).slice(-6)} &bull; Date: ${cf.date}</div>
       </div>
-      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
-        <div class="flex justify-between"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
-        <div class="flex justify-between"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
+      <div style="padding:5px 0; font-size:10.5px; font-family:monospace; border-bottom:1px dashed #000; line-height:1.4;">
+        <div style="display:flex; justify-content:space-between;"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
       </div>
-      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
-        <div class="flex justify-between"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Taken${cf.marketCashIsExtra ? ' (+)' : ' (Incl)'}:</span><span>${formatLKR(cf.marketCashTaken)}</span></div>` : ''}
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between font-bold"><span>Total Starting Pool:</span><span>${formatLKR(cf.totalStartingCash || cf.openingBalance || 0)}</span></div>` : ''}
-        <div class="flex justify-between"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Bal:</span><span>${formatLKR(cf.marketCashBalance || 0)}</span></div>` : ''}
-        <div class="flex justify-between"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
-        <div class="flex justify-between"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
-        <div class="flex justify-between"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
-        ${(cf.nonCashReceived || 0) > 0 ? `<div class="flex justify-between"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
-        ${(cf.ownerDrawings || 0) > 0 ? `<div class="flex justify-between"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
-        <div class="flex justify-between font-bold"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
-        <div class="flex justify-between text-sm font-black border-t-2 border-slate-900 pt-1">
+      <div style="padding:5px 0; font-size:11px; font-family:monospace; line-height:1.45; border-bottom:1.5px solid #000;">
+        <div style="display:flex; justify-content:space-between;"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Market Cash Taken${cf.marketCashIsExtra ? ' (+)' : ' (Incl)'}:</span><span>${formatLKR(cf.marketCashTaken)}</span></div>` : ''}
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between; font-weight:700;"><span>Total Starting Pool:</span><span>${formatLKR(cf.totalStartingCash || cf.openingBalance || 0)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between;"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Market Cash Bal:</span><span>${formatLKR(cf.marketCashBalance || 0)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between;"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
+        ${(cf.nonCashReceived || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
+        ${(cf.ownerDrawings || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between; font-weight:700;"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; border-top:2px solid #000; padding-top:4px; margin-top:4px;">
           <span>${isProfit ? 'NET PROFIT:' : 'NET LOSS:'}</span>
           <span>${isProfit ? '+' : ''}${formatLKR(cf.netCashProfit || 0)}</span>
         </div>
         ${(cf.supplierCreditPaid || 0) > 0 ? `
-          <div class="flex justify-between text-[11px] font-bold">
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; font-weight:700; margin-top:2px;">
             <span>Excl. Old Debt Paid:</span>
             <span>${(cf.operatingExclDebt || 0) >= 0 ? '+' : ''}${formatLKR(cf.operatingExclDebt || 0)}</span>
           </div>
         ` : ''}
       </div>
-      ${cf.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${cf.notes}</div>` : ''}
-      <div class="text-center pt-4 text-xs font-mono">
+      ${cf.notes ? `<div style="font-size:10px; font-style:italic; padding:4px 0; font-family:monospace;">Notes: ${cf.notes}</div>` : ''}
+      <div style="text-align:center; padding-top:14px; font-size:11px; font-family:monospace;">
         <div>Prepared By: __________________</div>
-        <div class="mt-3">Owner Signature: __________________</div>
+        <div style="margin-top:14px;">Owner Signature: __________________</div>
       </div>
     `;
 
-    const printArea = document.getElementById('thermalReceiptPrintArea');
+    await this._printThermalSlip(htmlContent, `CashFlow_${cf.date}`);
+  },
+
+  async downloadMonthlyCashFlowA4PDF(overrideMonth = null) {
+    const monthFilter = overrideMonth || document.getElementById('shiftHistoryMonthFilter')?.value || this.getDateStr(new Date()).slice(0, 7);
+    const storeName = (await getSetting('store_name', 'SUPERMARKET')) || 'SUPERMARKET';
+    const storeAddress = await getSetting('store_address', '');
+    const storePhone = await getSetting('store_phone', '');
+    const storeLogo = await getSetting('store_logo', null);
+
+    const allShifts = await db.shifts.toArray();
+    const allSales = await db.sales.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
+
+    const matchMonth = (d) => {
+      const ds = this.getDateStr(d);
+      return ds && ds.startsWith(monthFilter);
+    };
+
+    const cfRows = allShifts
+      .filter(s => s.entryType === 'cashflow' && matchMonth(s.date || s.startTime))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    const posMonthSales = allSales.filter(s => matchMonth(s.timestamp || s.date));
+    const posMonthTotal = posMonthSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
+    const expMonthTotal = allExpenses.filter(e => matchMonth(e.date || e.timestamp)).reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+    // Totals across Cash-Flow entries
+    const totOpenPool = cfRows.reduce((acc, c) => acc + (Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0), 0);
+    const totMarketTaken = cfRows.reduce((acc, c) => acc + (Number(c.marketCashTaken) || 0), 0);
+    const totMarketPurch = cfRows.reduce((acc, c) => acc + (Number(c.marketPurchases) || 0), 0);
+    const totSupplierPaid = cfRows.reduce((acc, c) => acc + (Number(c.supplierCreditPaid) || 0), 0);
+    const totSalaries = cfRows.reduce((acc, c) => acc + (Number(c.salariesPaid) || 0), 0);
+    const totOtherExp = cfRows.reduce((acc, c) => acc + (Number(c.otherExpenses) || 0), 0);
+    const totOutflows = cfRows.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+    const totClosing = cfRows.reduce((acc, c) => acc + (Number(c.closingHandCash) || 0), 0);
+    const totEstSales = cfRows.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+    const totNetProfit = cfRows.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+    const totExclDebt = cfRows.reduce((acc, c) => acc + (Number(c.operatingExclDebt !== undefined ? c.operatingExclDebt : c.netCashProfit) || 0), 0);
+
+    const a4BodyHtml = `
+      <div style="font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; color: #0f172a;">
+        <div class="no-print" style="background:#0f172a; color:#fff; padding:10px 16px; border-radius:10px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div style="font-size:12px;">📄 <strong>A4 PDF Report Ready</strong> — Click Print/Save PDF and choose <em>"Save as PDF"</em> (A4 Portrait).</div>
+          <button onclick="window.print()" style="background:#0284c7; color:#fff; border:none; padding:7px 14px; border-radius:8px; font-weight:700; font-size:12px; cursor:pointer;">🖨️ Print / Save A4 PDF</button>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:14px;">
+          <div>
+            ${storeLogo ? `<img src="${storeLogo}" style="max-height:44px; margin-bottom:4px;" />` : ''}
+            <h1 style="font-size:18px; font-weight:800; margin:0; text-transform:uppercase;">${storeName}</h1>
+            <div style="font-size:10px; color:#475569;">${storeAddress}${storePhone ? ` &bull; Tel: ${storePhone}` : ''}</div>
+          </div>
+          <div style="text-align:right; font-size:10.5px; color:#334155;">
+            <div style="font-size:13px; font-weight:800; color:#0284c7;">MONTHLY CASH-FLOW P&amp;L REPORT</div>
+            <div>Month: <strong>${monthFilter}</strong> &bull; Entries: <strong>${cfRows.length} Days</strong></div>
+            <div>Generated: <strong>${new Date().toLocaleString()}</strong></div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">EST. CASH-FLOW SALES</div>
+            <div style="font-size:13px; font-weight:800; color:#0284c7; font-family:monospace;">${formatLKR(Math.max(0, totEstSales))}</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">TOTAL OUTFLOWS / EXP</div>
+            <div style="font-size:13px; font-weight:800; color:#dc2626; font-family:monospace;">${formatLKR(totOutflows)}</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">MARKET CASH / PURCHASES</div>
+            <div style="font-size:12px; font-weight:800; color:#0f766e; font-family:monospace;">${formatLKR(totMarketTaken)} / ${formatLKR(totMarketPurch)}</div>
+          </div>
+          <div style="background:${totNetProfit >= 0 ? '#ecfdf5' : '#fef2f2'}; border:1px solid ${totNetProfit >= 0 ? '#86efac' : '#fecaca'}; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:${totNetProfit >= 0 ? '#166534' : '#991b1b'}; font-weight:700;">MONTHLY NET P&amp;L</div>
+            <div style="font-size:13px; font-weight:800; color:${totNetProfit >= 0 ? '#15803d' : '#dc2626'}; font-family:monospace;">${totNetProfit >= 0 ? '+' : ''}${formatLKR(totNetProfit)}</div>
+          </div>
+        </div>
+
+        <table style="width:100%; border-collapse:collapse; font-size:9.5px; margin-bottom:14px;">
+          <thead>
+            <tr style="background:#f1f5f9; border-top:1px solid #94a3b8; border-bottom:2px solid #475569;">
+              <th style="padding:5px; text-align:left;">Date</th>
+              <th style="padding:5px; text-align:right;">Open+Mkt</th>
+              <th style="padding:5px; text-align:right;">Mkt Cash</th>
+              <th style="padding:5px; text-align:right;">Mkt Purch</th>
+              <th style="padding:5px; text-align:right;">Supp Bills</th>
+              <th style="padding:5px; text-align:right;">Salaries</th>
+              <th style="padding:5px; text-align:right;">Other Exp</th>
+              <th style="padding:5px; text-align:right;">Est. Sales</th>
+              <th style="padding:5px; text-align:right;">Hand Cash</th>
+              <th style="padding:5px; text-align:right;">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cfRows.length === 0 ? `<tr><td colspan="10" style="text-align:center; padding:18px; color:#64748b;">No Cash-Flow P&amp;L entries recorded for ${monthFilter}.</td></tr>` :
+              cfRows.map(c => {
+                const startP = Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0;
+                const p = Number(c.netCashProfit) || 0;
+                return `
+                  <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:4px 5px; font-family:monospace; font-weight:700;">${c.date}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(startP)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.marketCashTaken || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.marketPurchases || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.supplierCreditPaid || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.salariesPaid || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.otherExpenses || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:700; color:#0284c7;">${formatLKR(Math.max(0, c.impliedSales || 0))}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:700;">${formatLKR(c.closingHandCash || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:800; color:${p >= 0 ? '#16a34a' : '#dc2626'};">${p >= 0 ? '+' : ''}${formatLKR(p)}</td>
+                  </tr>
+                `;
+              }).join('')}
+          </tbody>
+          ${cfRows.length > 0 ? `
+            <tfoot>
+              <tr style="background:#f1f5f9; border-top:2px solid #475569; font-weight:800; font-family:monospace;">
+                <td style="padding:5px;">TOTAL</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totOpenPool)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totMarketTaken)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totMarketPurch)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totSupplierPaid)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totSalaries)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totOtherExp)}</td>
+                <td style="padding:5px; text-align:right; color:#0284c7;">${formatLKR(Math.max(0, totEstSales))}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totClosing)}</td>
+                <td style="padding:5px; text-align:right; color:${totNetProfit >= 0 ? '#16a34a' : '#dc2626'};">${totNetProfit >= 0 ? '+' : ''}${formatLKR(totNetProfit)}</td>
+              </tr>
+            </tfoot>
+          ` : ''}
+        </table>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px;">
+          <div>
+            <strong>Cash-Flow Breakdown (${monthFilter}):</strong><br/>
+            &bull; Market Goods Purchases: <strong>${formatLKR(totMarketPurch)}</strong><br/>
+            &bull; Supplier Credit Bills Paid: <strong>${formatLKR(totSupplierPaid)}</strong><br/>
+            &bull; Salaries Paid: <strong>${formatLKR(totSalaries)}</strong> &bull; Other Expenses: <strong>${formatLKR(totOtherExp)}</strong><br/>
+            &bull; Operating P&amp;L Excl. Old Supplier Debt: <strong style="color:${totExclDebt >= 0 ? '#16a34a' : '#dc2626'};">${totExclDebt >= 0 ? '+' : ''}${formatLKR(totExclDebt)}</strong>
+          </div>
+          <div>
+            <strong>System POS Activity (${monthFilter}):</strong><br/>
+            &bull; POS Billed Sales (${posMonthSales.length} bills): <strong>${formatLKR(posMonthTotal)}</strong><br/>
+            &bull; Logged Operational Expenses Tab: <strong>${formatLKR(expMonthTotal)}</strong><br/>
+            &bull; Cash-Flow Days Recorded: <strong>${cfRows.length} Days</strong>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:36px; padding-top:12px; border-top:1px solid #cbd5e1; font-size:10px;">
+          <div>Prepared By: __________________________</div>
+          <div>Checked By: __________________________</div>
+          <div>Owner Signature: __________________________</div>
+        </div>
+      </div>
+    `;
+
+    const printWin = window.open('', '_blank', 'width=920,height=720,top=40,left=60');
+    if (printWin) {
+      const openScript = '<' + 'script>';
+      const closeScript = '<' + '/script>';
+      printWin.document.open();
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CashFlow_Monthly_Report_${monthFilter}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 14px; background: #fff; color: #0f172a; font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; }
+  @media print {
+    .no-print { display: none !important; }
+    body { padding: 0; }
+  }
+</style>
+</head>
+<body>
+  ${a4BodyHtml}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 150);
+    };
+  ${closeScript}
+</body>
+</html>`);
+      printWin.document.close();
+      return;
+    }
+
+    // Fallback: use #a4ReportPrintArea
+    const printArea = document.getElementById('a4ReportPrintArea');
     if (printArea) {
-      printArea.innerHTML = htmlContent;
-      document.body.classList.add('printing-receipt');
+      printArea.innerHTML = a4BodyHtml;
+      document.body.classList.add('printing-a4-report');
       window.print();
       setTimeout(() => {
-        document.body.classList.remove('printing-receipt');
-      }, 1000);
+        document.body.classList.remove('printing-a4-report');
+      }, 1200);
     }
   }
 };

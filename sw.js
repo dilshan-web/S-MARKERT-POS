@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v3.9.6-daily-credit-sms';
+﻿const CACHE_NAME = 'lankapos-v3.9.7-manual-sms-only';
 
 // Core essential static assets
 const CORE_ASSETS = [

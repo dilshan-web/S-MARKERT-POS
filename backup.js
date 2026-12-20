@@ -42,10 +42,6 @@ const BackupManager = {
         el.value = val;
       }
     });
-    const smsAutoEl = document.getElementById('setting_sms_auto_credit');
-    if (smsAutoEl && !settingMap.has('sms_auto_credit')) {
-      smsAutoEl.checked = true;
-    }
   },
 
   // Load and apply store logo from Dexie DB / LocalStorage
@@ -186,7 +182,7 @@ const BackupManager = {
       'store_email', 'store_vat_no', 'tax_rate', 'loyalty_earn_rate',
       'loyalty_redeem_value', 'thermal_width', 'receipt_footer',
       'auto_print_receipt', 'beep_sound_enabled',
-      'sms_business_name', 'sms_language', 'sms_auto_credit',
+      'sms_business_name', 'sms_language',
       'sms_send_mode', 'sms_traccar_url', 'sms_traccar_token',
       'sms_dongle_type', 'sms_dongle_ip',
       'sms_dongle_password', 'sms_dongle_com_port', 'sms_bridge_url'

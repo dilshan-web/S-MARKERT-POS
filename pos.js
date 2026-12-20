@@ -1673,11 +1673,6 @@ const POSManager = {
     }
 
     await this.showReceiptModal(this.lastCompletedSale);
-
-    // Auto-trigger Credit SMS when credit is added today & customer phone exists
-    if (window.SMSManager && creditAmount > 0 && this.lastCompletedSale.customerId) {
-      await SMSManager.notifyCreditSale(this.lastCompletedSale);
-    }
   },
 
   // Format and Display Thermal Receipt Modal with Store Logo Support

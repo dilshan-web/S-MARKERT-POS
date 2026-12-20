@@ -70,6 +70,13 @@ const SMSManager = {
       }
       localStorage.setItem('lankapos_sms_traccar_v1', '1');
     } catch (e) {}
+
+    try {
+      if (localStorage.getItem('lankapos_sms_manual_only_v1') !== '1') {
+        await setSetting('sms_auto_credit', false);
+        localStorage.setItem('lankapos_sms_manual_only_v1', '1');
+      }
+    } catch (e) {}
   },
 
   async getConfig() {
@@ -78,8 +85,7 @@ const SMSManager = {
     const smsBizName = (await getSetting('sms_business_name', '')) || '';
     const storePhone = (await getSetting('store_phone', '')) || '';
     const smsLang = (await getSetting('sms_language', 'en')) || 'en';
-    const autoCreditRaw = await getSetting('sms_auto_credit', true);
-    const autoCredit = autoCreditRaw !== false && autoCreditRaw !== 'false';
+    const autoCredit = false;
     const sendMode = (await getSetting('sms_send_mode', 'traccar')) || 'traccar';
     const traccarUrl = (await getSetting('sms_traccar_url', this.DEFAULT_TRACCAR_URL)) || this.DEFAULT_TRACCAR_URL;
     const traccarToken = (await getSetting('sms_traccar_token', this.DEFAULT_TRACCAR_TOKEN)) || this.DEFAULT_TRACCAR_TOKEN;
@@ -110,7 +116,7 @@ const SMSManager = {
     return String(txt).replace(/\s{2,}/g, ' ').trim();
   },
 
-  showToast(message, isError = false, fallbackData = null) {
+  showToast(message, isError = false, fallbackData = null, options = null) {
     try {
       let container = document.getElementById('smsStatusToast');
       if (!container) {
@@ -120,6 +126,20 @@ const SMSManager = {
         document.body.appendChild(container);
       }
 
+      const opts = options || {};
+      const actionLabel = opts.actionLabel || (fallbackData ? 'Open SMS Modal / Copy' : '');
+      const onAction = typeof opts.onAction === 'function'
+        ? opts.onAction
+        : (fallbackData
+            ? () => this._openModal({
+                title: fallbackData.title || 'Send SMS',
+                customerName: fallbackData.customerName || 'Customer',
+                phone: fallbackData.phone || '',
+                lang: fallbackData.lang || 'en',
+                buildMessage: () => fallbackData.message || ''
+              })
+            : null);
+
       const bg = isError ? '#881337' : '#064e3b';
       const border = isError ? '#fb7185' : '#34d399';
       container.innerHTML = `
@@ -128,31 +148,26 @@ const SMSManager = {
             <span style="font-weight:600;line-height:1.35;">${message}</span>
             <button type="button" onclick="document.getElementById('smsStatusToast').remove()" style="background:none;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;line-height:1;">&times;</button>
           </div>
-          ${fallbackData ? `<button type="button" id="smsToastRetryBtn" style="align-self:flex-start;background:rgba(255,255,255,0.18);border:none;color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">Open SMS Modal / Copy</button>` : ''}
+          ${actionLabel ? `<button type="button" id="smsToastRetryBtn" style="align-self:flex-start;background:rgba(255,255,255,0.22);border:none;color:#fff;padding:5px 12px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;">${actionLabel}</button>` : ''}
         </div>
       `;
 
-      if (fallbackData) {
+      if (actionLabel && onAction) {
         const btn = document.getElementById('smsToastRetryBtn');
         if (btn) {
           btn.onclick = () => {
             container.remove();
-            this._openModal({
-              title: fallbackData.title || 'Send SMS',
-              customerName: fallbackData.customerName || 'Customer',
-              phone: fallbackData.phone || '',
-              lang: fallbackData.lang || 'en',
-              buildMessage: () => fallbackData.message || ''
-            });
+            onAction();
           };
         }
       }
 
+      const durationMs = Number(opts.durationMs) || (isError ? 9000 : 4500);
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         const el = document.getElementById('smsStatusToast');
         if (el) el.remove();
-      }, isError ? 9000 : 4500);
+      }, durationMs);
     } catch (e) {}
   },
 
@@ -1066,81 +1081,51 @@ const SMSManager = {
     }
   },
 
+  // Automatic SMS sending is disabled; SMS is dispatched only when the user clicks an SMS button.
   async notifyCreditSale(sale) {
-    if (!sale || !sale.customerId) return;
-    const creditAmt = Number(sale.creditAmount || 0);
-    if (creditAmt <= 0 && sale.paymentMethod !== 'credit' && sale.paymentMethod !== 'split') return;
-
-    const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-
-    let phone = sale.customerPhone || '';
-    if (!phone) {
-      try {
-        let cust = await db.customers.get(sale.customerId);
-        if (!cust && !isNaN(Number(sale.customerId))) cust = await db.customers.get(Number(sale.customerId));
-        if (cust) phone = cust.phone || '';
-      } catch (e) {}
-    }
-
-    if (!this.normalizePhone(phone)) return;
-    const dailySummary = sale.customerId
-      ? await this.getCustomerDailySummary(sale.customerId, sale.timestamp || sale.date, {
-          asOfIso: sale.timestamp || null,
-          overrideCurrentBalance: sale.customerNewBalance
-        })
-      : null;
-    const msg = this.buildInvoiceSms(sale, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(phone, msg, {
-        interactive: false,
-        title: `Credit Invoice SMS (${sale.invoiceNo || ''})`,
-        customerName: sale.customerName || 'Customer'
-      });
-    }, 250);
+    return false;
   },
 
   async notifyDirectCredit(data) {
+    this.offerDirectCreditSms(data);
+    return false;
+  },
+
+  async notifyCreditPayment(paymentRecord) {
+    return false;
+  },
+
+  offerDirectCreditSms(data) {
+    if (!data) return;
+    this.showToast(
+      `ණය සටහන් විය (${this.cleanText(data.customerName || 'Customer')}). SMS යැවීමට බොත්තම click කරන්න.`,
+      false,
+      null,
+      {
+        actionLabel: '📲 Send SMS',
+        durationMs: 12000,
+        onAction: () => this.openDirectCreditSmsModal(data)
+      }
+    );
+  },
+
+  async openDirectCreditSmsModal(data) {
     if (!data) return;
     const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-    if (!this.normalizePhone(data.phone)) return;
-
     const dailySummary = data.customerId
       ? await this.getCustomerDailySummary(data.customerId, data.date, {
           overrideCurrentBalance: data.newBalance
         })
       : null;
-    const msg = this.buildDirectCreditSms(data, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(data.phone, msg, {
-        interactive: false,
-        title: 'Credit Update SMS',
-        customerName: data.customerName || 'Customer'
-      });
-    }, 200);
-  },
 
-  async notifyCreditPayment(paymentRecord) {
-    if (!paymentRecord) return;
-    const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-    if (!this.normalizePhone(paymentRecord.customerPhone)) return;
-
-    const dailySummary = paymentRecord.customerId
-      ? await this.getCustomerDailySummary(paymentRecord.customerId, paymentRecord.date, {
-          asOfIso: paymentRecord.date || null,
-          overrideCurrentBalance: paymentRecord.remainingBalance
-        })
-      : null;
-    const msg = this.buildCreditPaymentSms(paymentRecord, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(paymentRecord.customerPhone, msg, {
-        interactive: false,
-        title: `Payment SMS (${paymentRecord.receiptNo || ''})`,
-        customerName: paymentRecord.customerName || 'Customer'
-      });
-    }, 250);
+    this._openModal({
+      title: `Credit Update SMS${data.refNo ? ' (' + data.refNo + ')' : ''}`,
+      customerId: data.customerId || null,
+      customerName: data.customerName || 'Customer',
+      phone: data.phone || '',
+      lang: cfg.lang,
+      buildMessage: (lang) => this.buildDirectCreditSms(data, cfg, lang, dailySummary)
+    });
   },
 
   async sendFromActiveReceiptModal() {
@@ -1154,6 +1139,8 @@ const SMSManager = {
 
     if (ctx.type === 'credit_payment' && ctx.record) {
       await this.openCreditPaymentSmsModal(ctx.record);
+    } else if (ctx.type === 'direct_credit' && ctx.data) {
+      await this.openDirectCreditSmsModal(ctx.data);
     } else if (ctx.sale) {
       await this.openSaleInvoiceSmsModal(ctx.sale);
     }
@@ -1280,6 +1267,7 @@ const SMSManager = {
   },
 
   async sendFromModal() {
+    if (this._sendingFromModal) return;
     const phone = document.getElementById('smsModalPhoneInput')?.value.trim() || '';
     const message = document.getElementById('smsModalMessageInput')?.value || '';
     if (!message.trim()) {
@@ -1287,27 +1275,36 @@ const SMSManager = {
       return;
     }
 
-    if (this._modalState?.customerId && phone) {
-      try {
-        const cust = await db.customers.get(this._modalState.customerId);
-        if (cust && !cust.phone) {
-          await db.customers.update(cust.id, { phone });
-          if (window.CustomerManager) {
-            CustomerManager.renderCustomerTable();
-            if (CustomerManager.renderCreditTab) CustomerManager.renderCreditTab();
-          }
-          if (window.SchoolCreditManager) SchoolCreditManager.init();
-        }
-      } catch (e) {}
-    }
+    this._sendingFromModal = true;
+    const sendBtn = document.querySelector('#smsSendModal button[onclick*="sendFromModal"]');
+    if (sendBtn) sendBtn.disabled = true;
 
-    const ok = await this.dispatchSms(phone, message, {
-      interactive: true,
-      title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
-      customerName: this._modalState?.customerName || 'Customer'
-    });
-    if (ok) {
-      document.getElementById('smsSendModal')?.classList.add('hidden');
+    try {
+      if (this._modalState?.customerId && phone) {
+        try {
+          const cust = await db.customers.get(this._modalState.customerId);
+          if (cust && !cust.phone) {
+            await db.customers.update(cust.id, { phone });
+            if (window.CustomerManager) {
+              CustomerManager.renderCustomerTable();
+              if (CustomerManager.renderCreditTab) CustomerManager.renderCreditTab();
+            }
+            if (window.SchoolCreditManager) SchoolCreditManager.init();
+          }
+        } catch (e) {}
+      }
+
+      const ok = await this.dispatchSms(phone, message, {
+        interactive: true,
+        title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
+        customerName: this._modalState?.customerName || 'Customer'
+      });
+      if (ok) {
+        document.getElementById('smsSendModal')?.classList.add('hidden');
+      }
+    } finally {
+      this._sendingFromModal = false;
+      if (sendBtn) sendBtn.disabled = false;
     }
   },
 

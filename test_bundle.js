@@ -4974,6 +4974,13 @@ const SMSManager = {
       }
       localStorage.setItem('lankapos_sms_traccar_v1', '1');
     } catch (e) {}
+
+    try {
+      if (localStorage.getItem('lankapos_sms_manual_only_v1') !== '1') {
+        await setSetting('sms_auto_credit', false);
+        localStorage.setItem('lankapos_sms_manual_only_v1', '1');
+      }
+    } catch (e) {}
   },
 
   async getConfig() {
@@ -4982,8 +4989,7 @@ const SMSManager = {
     const smsBizName = (await getSetting('sms_business_name', '')) || '';
     const storePhone = (await getSetting('store_phone', '')) || '';
     const smsLang = (await getSetting('sms_language', 'en')) || 'en';
-    const autoCreditRaw = await getSetting('sms_auto_credit', true);
-    const autoCredit = autoCreditRaw !== false && autoCreditRaw !== 'false';
+    const autoCredit = false;
     const sendMode = (await getSetting('sms_send_mode', 'traccar')) || 'traccar';
     const traccarUrl = (await getSetting('sms_traccar_url', this.DEFAULT_TRACCAR_URL)) || this.DEFAULT_TRACCAR_URL;
     const traccarToken = (await getSetting('sms_traccar_token', this.DEFAULT_TRACCAR_TOKEN)) || this.DEFAULT_TRACCAR_TOKEN;
@@ -5014,7 +5020,7 @@ const SMSManager = {
     return String(txt).replace(/\s{2,}/g, ' ').trim();
   },
 
-  showToast(message, isError = false, fallbackData = null) {
+  showToast(message, isError = false, fallbackData = null, options = null) {
     try {
       let container = document.getElementById('smsStatusToast');
       if (!container) {
@@ -5024,6 +5030,20 @@ const SMSManager = {
         document.body.appendChild(container);
       }
 
+      const opts = options || {};
+      const actionLabel = opts.actionLabel || (fallbackData ? 'Open SMS Modal / Copy' : '');
+      const onAction = typeof opts.onAction === 'function'
+        ? opts.onAction
+        : (fallbackData
+            ? () => this._openModal({
+                title: fallbackData.title || 'Send SMS',
+                customerName: fallbackData.customerName || 'Customer',
+                phone: fallbackData.phone || '',
+                lang: fallbackData.lang || 'en',
+                buildMessage: () => fallbackData.message || ''
+              })
+            : null);
+
       const bg = isError ? '#881337' : '#064e3b';
       const border = isError ? '#fb7185' : '#34d399';
       container.innerHTML = `
@@ -5032,31 +5052,26 @@ const SMSManager = {
             <span style="font-weight:600;line-height:1.35;">${message}</span>
             <button type="button" onclick="document.getElementById('smsStatusToast').remove()" style="background:none;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;line-height:1;">&times;</button>
           </div>
-          ${fallbackData ? `<button type="button" id="smsToastRetryBtn" style="align-self:flex-start;background:rgba(255,255,255,0.18);border:none;color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">Open SMS Modal / Copy</button>` : ''}
+          ${actionLabel ? `<button type="button" id="smsToastRetryBtn" style="align-self:flex-start;background:rgba(255,255,255,0.22);border:none;color:#fff;padding:5px 12px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;">${actionLabel}</button>` : ''}
         </div>
       `;
 
-      if (fallbackData) {
+      if (actionLabel && onAction) {
         const btn = document.getElementById('smsToastRetryBtn');
         if (btn) {
           btn.onclick = () => {
             container.remove();
-            this._openModal({
-              title: fallbackData.title || 'Send SMS',
-              customerName: fallbackData.customerName || 'Customer',
-              phone: fallbackData.phone || '',
-              lang: fallbackData.lang || 'en',
-              buildMessage: () => fallbackData.message || ''
-            });
+            onAction();
           };
         }
       }
 
+      const durationMs = Number(opts.durationMs) || (isError ? 9000 : 4500);
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         const el = document.getElementById('smsStatusToast');
         if (el) el.remove();
-      }, isError ? 9000 : 4500);
+      }, durationMs);
     } catch (e) {}
   },
 
@@ -5970,81 +5985,51 @@ const SMSManager = {
     }
   },
 
+  // Automatic SMS sending is disabled; SMS is dispatched only when the user clicks an SMS button.
   async notifyCreditSale(sale) {
-    if (!sale || !sale.customerId) return;
-    const creditAmt = Number(sale.creditAmount || 0);
-    if (creditAmt <= 0 && sale.paymentMethod !== 'credit' && sale.paymentMethod !== 'split') return;
-
-    const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-
-    let phone = sale.customerPhone || '';
-    if (!phone) {
-      try {
-        let cust = await db.customers.get(sale.customerId);
-        if (!cust && !isNaN(Number(sale.customerId))) cust = await db.customers.get(Number(sale.customerId));
-        if (cust) phone = cust.phone || '';
-      } catch (e) {}
-    }
-
-    if (!this.normalizePhone(phone)) return;
-    const dailySummary = sale.customerId
-      ? await this.getCustomerDailySummary(sale.customerId, sale.timestamp || sale.date, {
-          asOfIso: sale.timestamp || null,
-          overrideCurrentBalance: sale.customerNewBalance
-        })
-      : null;
-    const msg = this.buildInvoiceSms(sale, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(phone, msg, {
-        interactive: false,
-        title: `Credit Invoice SMS (${sale.invoiceNo || ''})`,
-        customerName: sale.customerName || 'Customer'
-      });
-    }, 250);
+    return false;
   },
 
   async notifyDirectCredit(data) {
+    this.offerDirectCreditSms(data);
+    return false;
+  },
+
+  async notifyCreditPayment(paymentRecord) {
+    return false;
+  },
+
+  offerDirectCreditSms(data) {
+    if (!data) return;
+    this.showToast(
+      `ණය සටහන් විය (${this.cleanText(data.customerName || 'Customer')}). SMS යැවීමට බොත්තම click කරන්න.`,
+      false,
+      null,
+      {
+        actionLabel: '📲 Send SMS',
+        durationMs: 12000,
+        onAction: () => this.openDirectCreditSmsModal(data)
+      }
+    );
+  },
+
+  async openDirectCreditSmsModal(data) {
     if (!data) return;
     const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-    if (!this.normalizePhone(data.phone)) return;
-
     const dailySummary = data.customerId
       ? await this.getCustomerDailySummary(data.customerId, data.date, {
           overrideCurrentBalance: data.newBalance
         })
       : null;
-    const msg = this.buildDirectCreditSms(data, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(data.phone, msg, {
-        interactive: false,
-        title: 'Credit Update SMS',
-        customerName: data.customerName || 'Customer'
-      });
-    }, 200);
-  },
 
-  async notifyCreditPayment(paymentRecord) {
-    if (!paymentRecord) return;
-    const cfg = await this.getConfig();
-    if (!cfg.autoCredit) return;
-    if (!this.normalizePhone(paymentRecord.customerPhone)) return;
-
-    const dailySummary = paymentRecord.customerId
-      ? await this.getCustomerDailySummary(paymentRecord.customerId, paymentRecord.date, {
-          asOfIso: paymentRecord.date || null,
-          overrideCurrentBalance: paymentRecord.remainingBalance
-        })
-      : null;
-    const msg = this.buildCreditPaymentSms(paymentRecord, cfg, null, dailySummary);
-    setTimeout(() => {
-      this.dispatchSms(paymentRecord.customerPhone, msg, {
-        interactive: false,
-        title: `Payment SMS (${paymentRecord.receiptNo || ''})`,
-        customerName: paymentRecord.customerName || 'Customer'
-      });
-    }, 250);
+    this._openModal({
+      title: `Credit Update SMS${data.refNo ? ' (' + data.refNo + ')' : ''}`,
+      customerId: data.customerId || null,
+      customerName: data.customerName || 'Customer',
+      phone: data.phone || '',
+      lang: cfg.lang,
+      buildMessage: (lang) => this.buildDirectCreditSms(data, cfg, lang, dailySummary)
+    });
   },
 
   async sendFromActiveReceiptModal() {
@@ -6058,6 +6043,8 @@ const SMSManager = {
 
     if (ctx.type === 'credit_payment' && ctx.record) {
       await this.openCreditPaymentSmsModal(ctx.record);
+    } else if (ctx.type === 'direct_credit' && ctx.data) {
+      await this.openDirectCreditSmsModal(ctx.data);
     } else if (ctx.sale) {
       await this.openSaleInvoiceSmsModal(ctx.sale);
     }
@@ -6184,6 +6171,7 @@ const SMSManager = {
   },
 
   async sendFromModal() {
+    if (this._sendingFromModal) return;
     const phone = document.getElementById('smsModalPhoneInput')?.value.trim() || '';
     const message = document.getElementById('smsModalMessageInput')?.value || '';
     if (!message.trim()) {
@@ -6191,27 +6179,36 @@ const SMSManager = {
       return;
     }
 
-    if (this._modalState?.customerId && phone) {
-      try {
-        const cust = await db.customers.get(this._modalState.customerId);
-        if (cust && !cust.phone) {
-          await db.customers.update(cust.id, { phone });
-          if (window.CustomerManager) {
-            CustomerManager.renderCustomerTable();
-            if (CustomerManager.renderCreditTab) CustomerManager.renderCreditTab();
-          }
-          if (window.SchoolCreditManager) SchoolCreditManager.init();
-        }
-      } catch (e) {}
-    }
+    this._sendingFromModal = true;
+    const sendBtn = document.querySelector('#smsSendModal button[onclick*="sendFromModal"]');
+    if (sendBtn) sendBtn.disabled = true;
 
-    const ok = await this.dispatchSms(phone, message, {
-      interactive: true,
-      title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
-      customerName: this._modalState?.customerName || 'Customer'
-    });
-    if (ok) {
-      document.getElementById('smsSendModal')?.classList.add('hidden');
+    try {
+      if (this._modalState?.customerId && phone) {
+        try {
+          const cust = await db.customers.get(this._modalState.customerId);
+          if (cust && !cust.phone) {
+            await db.customers.update(cust.id, { phone });
+            if (window.CustomerManager) {
+              CustomerManager.renderCustomerTable();
+              if (CustomerManager.renderCreditTab) CustomerManager.renderCreditTab();
+            }
+            if (window.SchoolCreditManager) SchoolCreditManager.init();
+          }
+        } catch (e) {}
+      }
+
+      const ok = await this.dispatchSms(phone, message, {
+        interactive: true,
+        title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
+        customerName: this._modalState?.customerName || 'Customer'
+      });
+      if (ok) {
+        document.getElementById('smsSendModal')?.classList.add('hidden');
+      }
+    } finally {
+      this._sendingFromModal = false;
+      if (sendBtn) sendBtn.disabled = false;
     }
   },
 
@@ -7912,11 +7909,6 @@ const POSManager = {
     }
 
     await this.showReceiptModal(this.lastCompletedSale);
-
-    // Auto-trigger Credit SMS when credit is added today & customer phone exists
-    if (window.SMSManager && creditAmount > 0 && this.lastCompletedSale.customerId) {
-      await SMSManager.notifyCreditSale(this.lastCompletedSale);
-    }
   },
 
   // Format and Display Thermal Receipt Modal with Store Logo Support
@@ -10776,13 +10768,8 @@ const CustomerManager = {
     SoundManager.playCashDrawer();
     SoundManager.playSuccessChime();
 
-    // 4. Print Thermal Credit Payment Receipt
+    // 4. Print Thermal Credit Payment Receipt (User can click 'Send SMS' on receipt modal)
     await this.showCreditReceiptModal(paymentRecord);
-
-    // 5. Auto-trigger Credit Payment SMS if enabled
-    if (window.SMSManager) {
-      await SMSManager.notifyCreditPayment(paymentRecord);
-    }
   },
 
   async showCreditReceiptModal(record) {
@@ -11059,8 +11046,8 @@ const CustomerManager = {
 
     alert(`රු. ${formatLKR(amount)} ක ණය මුදල ${cust.name} ගිණුමට සාර්ථකව එකතු කරන ලදී!\nනව ණය ශේෂය: ${formatLKR(newBal)}`);
 
-    if (window.SMSManager) {
-      await SMSManager.notifyDirectCredit({
+    if (window.SMSManager && typeof SMSManager.offerDirectCreditSms === 'function') {
+      SMSManager.offerDirectCreditSms({
         customerId: cust.id,
         customerName: cust.name,
         phone: cust.phone,
@@ -14536,8 +14523,8 @@ const SchoolCreditManager = {
 
     alert(`පාසල් එළවළු ණය සටහන් කිරීම සාර්ථකයි!\n\n- පාසල: ${school.name}\n- බාරගත් දෙමාපියන්: ${parentName}\n- එළවළු: ${itemsDesc}\n- ණය මුදල: Rs. ${formatLKR(amount)}\n- සමස්ත හිඟ ශේෂය: Rs. ${formatLKR(newBal)}`);
 
-    if (window.SMSManager) {
-      await SMSManager.notifyDirectCredit({
+    if (window.SMSManager && typeof SMSManager.offerDirectCreditSms === 'function') {
+      SMSManager.offerDirectCreditSms({
         customerId: school.id,
         customerName: school.name,
         phone: parentPhone || school.phone,
@@ -15351,7 +15338,9 @@ const ExpenseManager = {
       return;
     }
 
-    tbody.innerHTML = expenses.map(e => `
+    tbody.innerHTML = expenses.map(e => {
+      const safeId = String(e.id).replace(/'/g, "\\'");
+      return `
       <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs transition">
         <td class="p-3 font-mono text-slate-400">${this.getDateStr(e.date || e.timestamp)}</td>
         <td class="p-3 font-semibold text-slate-100">${e.title}</td>
@@ -15363,12 +15352,13 @@ const ExpenseManager = {
         <td class="p-3 font-mono font-bold text-rose-400 text-right">${formatLKR(e.amount)}</td>
         <td class="p-3 text-slate-400 text-[11px]">${e.notes || '-'}</td>
         <td class="p-3 text-right">
-          <button onclick="ExpenseManager.deleteExpense(${e.id})" class="p-1.5 text-rose-400 hover:bg-rose-950 rounded transition" title="Delete">
+          <button type="button" onclick="ExpenseManager.deleteExpense('${safeId}')" class="p-1.5 text-rose-400 hover:bg-rose-950 rounded transition cursor-pointer" title="Delete">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   },
 
   async openAddExpenseModal() {
@@ -15429,7 +15419,18 @@ const ExpenseManager = {
 
   async deleteExpense(id) {
     if (confirm('මෙම වියදම් සටහන මැකීමට ඔබට සහතිකද? (Delete this expense entry?)')) {
-      await db.expenses.delete(id);
+      let targetId = id;
+      let existing = await db.expenses.get(id);
+      if (!existing && !isNaN(Number(id))) {
+        existing = await db.expenses.get(Number(id));
+        if (existing) targetId = Number(id);
+      }
+      if (!existing) {
+        const all = await db.expenses.toArray();
+        existing = all.find(x => String(x.id) === String(id));
+        if (existing) targetId = existing.id;
+      }
+      await db.expenses.delete(targetId);
       await this.renderExpensesTable();
       await this.renderExpenseSummary();
       if (window.DashboardManager) {
@@ -15703,47 +15704,39 @@ const ShiftManager = {
     const storeNameSi = await getSetting('store_name_si', '');
 
     const htmlContent = `
-      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
-        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
-        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
-        <div class="text-xs mt-1">*** SHIFT Z-REPORT / CLOSING SLIP ***</div>
-        <div class="text-[11px]">Shift ID: #${shift.id}</div>
+      <div style="text-align:center; padding-bottom:6px; border-bottom:1.5px dashed #000; font-family:monospace;">
+        ${storeName ? `<h2 style="font-size:15px; font-weight:800; text-transform:uppercase; margin:0;">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div style="font-size:11px; font-weight:700;">${storeNameSi}</div>` : ''}
+        <div style="font-size:11px; margin-top:3px; font-weight:700;">*** SHIFT Z-REPORT / CLOSING SLIP ***</div>
+        <div style="font-size:10.5px;">Shift ID: #${shift.id}</div>
       </div>
-      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
-        <div class="flex justify-between"><span>Cashier:</span><strong>${shift.cashierName}</strong></div>
-        <div class="flex justify-between"><span>Started:</span><span>${new Date(shift.startTime).toLocaleString()}</span></div>
-        <div class="flex justify-between"><span>Closed:</span><span>${new Date(shift.endTime).toLocaleString()}</span></div>
-        <div class="flex justify-between"><span>Total Invoices:</span><strong>${shift.salesCount || 0}</strong></div>
+      <div style="padding:5px 0; font-size:10.5px; font-family:monospace; border-bottom:1px dashed #000; line-height:1.4;">
+        <div style="display:flex; justify-content:space-between;"><span>Cashier:</span><strong>${shift.cashierName || 'Cashier'}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span>Started:</span><span>${new Date(shift.startTime).toLocaleString()}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Closed:</span><span>${new Date(shift.endTime).toLocaleString()}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Total Invoices:</span><strong>${shift.salesCount || 0}</strong></div>
       </div>
-      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
-        <div class="flex justify-between"><span>Starting Float:</span><span>${formatLKR(shift.startingFloat)}</span></div>
-        <div class="flex justify-between"><span>Cash Sales:</span><span>${formatLKR(shift.cashSales)}</span></div>
-        <div class="flex justify-between"><span>Card Sales:</span><span>${formatLKR(shift.cardSales)}</span></div>
-        <div class="flex justify-between"><span>QR / Bank Sales:</span><span>${formatLKR(shift.bankSales || 0)}</span></div>
-        <div class="flex justify-between"><span>Credit Sales:</span><span>${formatLKR(shift.creditSales || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Expected Drawer Cash:</span><span>${formatLKR(shift.expectedCash)}</span></div>
-        <div class="flex justify-between font-bold"><span>Actual Cash Counted:</span><span>${formatLKR(shift.actualCash)}</span></div>
-        <div class="flex justify-between text-sm font-black border-t border-slate-900 pt-1 ${shift.variance < 0 ? 'text-rose-700' : 'text-slate-900'}">
+      <div style="padding:5px 0; font-size:11px; font-family:monospace; line-height:1.45; border-bottom:1.5px solid #000;">
+        <div style="display:flex; justify-content:space-between;"><span>Starting Float:</span><span>${formatLKR(shift.startingFloat || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Cash Sales:</span><span>${formatLKR(shift.cashSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Card Sales:</span><span>${formatLKR(shift.cardSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>QR / Bank Sales:</span><span>${formatLKR(shift.bankSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Credit Sales:</span><span>${formatLKR(shift.creditSales || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Expected Drawer Cash:</span><span>${formatLKR(shift.expectedCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700;"><span>Actual Cash Counted:</span><span>${formatLKR(shift.actualCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; border-top:1.5px solid #000; padding-top:3px; margin-top:3px;">
           <span>VARIANCE:</span>
-          <span>${shift.variance > 0 ? '+' : ''}${formatLKR(shift.variance)}</span>
+          <span>${(shift.variance || 0) > 0 ? '+' : ''}${formatLKR(shift.variance || 0)}</span>
         </div>
       </div>
-      ${shift.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${shift.notes}</div>` : ''}
-      <div class="text-center pt-4 text-xs font-mono">
+      ${shift.notes ? `<div style="font-size:10px; font-style:italic; padding:4px 0; font-family:monospace;">Notes: ${shift.notes}</div>` : ''}
+      <div style="text-align:center; padding-top:14px; font-size:11px; font-family:monospace;">
         <div>Cashier Signature: __________________</div>
-        <div class="mt-3">Manager Signature: __________________</div>
+        <div style="margin-top:14px;">Manager Signature: __________________</div>
       </div>
     `;
 
-    const printArea = document.getElementById('thermalReceiptPrintArea');
-    if (printArea) {
-      printArea.innerHTML = htmlContent;
-      document.body.classList.add('printing-receipt');
-      window.print();
-      setTimeout(() => {
-        document.body.classList.remove('printing-receipt');
-      }, 1000);
-    }
+    await this._printThermalSlip(htmlContent, `Shift Z-Report #${shift.id}`);
   },
 
   async renderShiftsHistory() {
@@ -15779,13 +15772,14 @@ const ShiftManager = {
     }
 
     tbody.innerHTML = shifts.map(s => {
+      const safeId = String(s.id).replace(/'/g, "\\'");
       if (s.entryType === 'cashflow') {
         const profit = Number(s.netCashProfit) || 0;
         const isProfit = profit >= 0;
         return `
           <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs bg-amber-950/10">
             <td class="p-3">
-              <div class="font-mono font-bold text-amber-400">#${s.id}</div>
+              <div class="font-mono font-bold text-amber-400 text-[11px]">#${String(s.id).slice(-6)}</div>
               <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-700">CASH-FLOW P&amp;L</span>
             </td>
             <td class="p-3">
@@ -15808,8 +15802,8 @@ const ShiftManager = {
               <div class="text-[9px] font-sans font-bold">${isProfit ? 'PROFIT (ලාභය)' : 'LOSS (අලාභය)'}</div>
             </td>
             <td class="p-3 text-center whitespace-nowrap space-x-1">
-              <button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Print Cash-Flow Slip">🖨️</button>
-              <button onclick="ShiftManager.deleteCashFlowEntry(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition" title="Delete Entry">🗑️</button>
+              <button type="button" onclick="ShiftManager.reprintShiftOrCashFlow('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition cursor-pointer" title="Print Cash-Flow Slip">🖨️</button>
+              <button type="button" onclick="ShiftManager.deleteCashFlowEntry('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white rounded-lg text-[10px] font-bold transition cursor-pointer" title="Delete Entry">🗑️</button>
             </td>
           </tr>
         `;
@@ -15819,7 +15813,7 @@ const ShiftManager = {
       return `
         <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs">
           <td class="p-3">
-            <div class="font-mono font-bold text-sky-400">#${s.id}</div>
+            <div class="font-mono font-bold text-sky-400 text-[11px]">#${String(s.id).slice(-6)}</div>
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${s.status === 'open' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 animate-pulse' : 'bg-slate-800 text-slate-400'}">${(s.status || 'closed').toUpperCase()}</span>
           </td>
           <td class="p-3">
@@ -15834,7 +15828,7 @@ const ShiftManager = {
             ${s.status === 'closed' ? `${(s.variance || 0) > 0 ? '+' : ''}${formatLKR(s.variance || 0)}` : 'Open'}
           </td>
           <td class="p-3 text-center whitespace-nowrap">
-            ${s.status === 'closed' ? `<button onclick="ShiftManager.reprintShiftOrCashFlow(${s.id})" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition" title="Reprint Z-Report">🖨️</button>` : `<button onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold">Close</button>`}
+            ${s.status === 'closed' ? `<button type="button" onclick="ShiftManager.reprintShiftOrCashFlow('${safeId}')" class="px-2 py-1 bg-slate-800 hover:bg-sky-600 text-slate-200 rounded-lg text-[10px] font-bold transition cursor-pointer" title="Reprint Z-Report">🖨️</button>` : `<button type="button" onclick="ShiftManager.openCloseShiftModal()" class="px-2 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer">Close</button>`}
           </td>
         </tr>
       `;
@@ -16115,9 +16109,25 @@ const ShiftManager = {
     await this.printCashFlowSlip(record);
   },
 
+  async _findShiftById(shiftId) {
+    if (shiftId === undefined || shiftId === null) return null;
+    let shift = await db.shifts.get(shiftId);
+    if (!shift && !isNaN(Number(shiftId))) {
+      shift = await db.shifts.get(Number(shiftId));
+    }
+    if (!shift) {
+      const all = await db.shifts.toArray();
+      shift = all.find(x => String(x.id) === String(shiftId));
+    }
+    return shift || null;
+  },
+
   async reprintShiftOrCashFlow(shiftId) {
-    const shift = await db.shifts.get(shiftId);
-    if (!shift) return;
+    const shift = await this._findShiftById(shiftId);
+    if (!shift) {
+      alert('Record not found! (සටහන හමු නොවීය)');
+      return;
+    }
     if (shift.entryType === 'cashflow') {
       await this.printCashFlowSlip(shift);
     } else {
@@ -16126,12 +16136,102 @@ const ShiftManager = {
   },
 
   async deleteCashFlowEntry(shiftId) {
+    const shift = await this._findShiftById(shiftId);
+    if (!shift) {
+      alert('Record not found! (සටහන හමු නොවීය)');
+      return;
+    }
     if (!confirm('මෙම Cash-Flow P&L සටහන මකා දමන්නද? (Delete this Cash-Flow closing record?)')) return;
-    await db.shifts.delete(shiftId);
+    await db.shifts.delete(shift.id || shiftId);
     await this.renderShiftsHistory();
     if (window.DashboardManager) {
       DashboardManager.renderDashboard().catch(() => {});
     }
+    if (window.SoundManager) SoundManager.playSuccessChime();
+  },
+
+  async _printThermalSlip(htmlContent, docTitle = 'Slip') {
+    const thermalWidth = await getSetting('thermal_width', '80mm');
+    const is58mm = thermalWidth === '58mm';
+    const receiptWidth = is58mm ? '48mm' : '70mm';
+    const baseFontSize = is58mm ? '10px' : '11px';
+
+    const printArea = document.getElementById('thermalReceiptPrintArea');
+    if (printArea) {
+      printArea.innerHTML = htmlContent;
+      if (is58mm) document.body.classList.add('printer-58mm');
+      else document.body.classList.remove('printer-58mm');
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
+    if (isMobile) {
+      let overlay = document.getElementById('mobilePrintOverlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'mobilePrintOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:99999;overflow:auto;padding:8mm;display:flex;flex-direction:column;align-items:center;';
+        document.body.appendChild(overlay);
+      }
+      overlay.innerHTML = htmlContent;
+      overlay.style.display = 'flex';
+      document.body.classList.add('printing-receipt');
+      setTimeout(() => {
+        window.print();
+        setTimeout(() => {
+          document.body.classList.remove('printing-receipt');
+          overlay.innerHTML = '';
+          overlay.style.display = 'none';
+        }, 1200);
+      }, 150);
+      return;
+    }
+
+    const printWin = window.open('', '_blank', 'width=380,height=620,top=80,left=120');
+    if (!printWin) {
+      document.body.classList.add('printing-receipt');
+      window.print();
+      setTimeout(() => document.body.classList.remove('printing-receipt'), 1000);
+      return;
+    }
+
+    const openScript = '<' + 'script>';
+    const closeScript = '<' + '/script>';
+    printWin.document.open();
+    printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${docTitle}</title>
+<style>
+  @page { margin: 0; size: auto; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color: #000000 !important; }
+  body {
+    background: #ffffff;
+    color: #000000 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Sinhala", "Iskoola Pota", Arial, sans-serif;
+    font-size: ${baseFontSize};
+    font-weight: 600;
+    line-height: 1.35;
+    padding: 3mm 4mm 6mm 4mm;
+    width: ${receiptWidth};
+    margin: 0 auto;
+  }
+</style>
+</head>
+<body>
+  ${htmlContent}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+        setTimeout(function() { window.close(); }, 600);
+      }, 100);
+    };
+  ${closeScript}
+</body>
+</html>`);
+    printWin.document.close();
   },
 
   async printCashFlowSlip(cf) {
@@ -16140,56 +16240,251 @@ const ShiftManager = {
     const isProfit = (Number(cf.netCashProfit) || 0) >= 0;
 
     const htmlContent = `
-      <div class="text-center pb-2 border-b border-dashed border-slate-900 font-mono">
-        ${storeName ? `<h2 class="text-base font-extrabold uppercase">${storeName}</h2>` : ''}
-        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div class="text-xs font-bold">${storeNameSi}</div>` : ''}
-        <div class="text-xs mt-1 font-bold">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
-        <div class="text-[11px]">Ref #${cf.id} &bull; Date: ${cf.date}</div>
+      <div style="text-align:center; padding-bottom:6px; border-bottom:1.5px dashed #000; font-family:monospace;">
+        ${storeName ? `<h2 style="font-size:15px; font-weight:800; text-transform:uppercase; margin:0;">${storeName}</h2>` : ''}
+        ${storeNameSi && storeNameSi !== 'ලංකා මෙගා සුපර්මාර්කට්' ? `<div style="font-size:11px; font-weight:700;">${storeNameSi}</div>` : ''}
+        <div style="font-size:11px; margin-top:3px; font-weight:700;">*** CASH-FLOW DAY CLOSING P&amp;L ***</div>
+        <div style="font-size:10.5px;">Ref #${String(cf.id).slice(-6)} &bull; Date: ${cf.date}</div>
       </div>
-      <div class="py-2 text-[11px] font-mono border-b border-dashed border-slate-900 space-y-0.5">
-        <div class="flex justify-between"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
-        <div class="flex justify-between"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
+      <div style="padding:5px 0; font-size:10.5px; font-family:monospace; border-bottom:1px dashed #000; line-height:1.4;">
+        <div style="display:flex; justify-content:space-between;"><span>Staff:</span><strong>${cf.cashierName || 'Staff'}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span>Printed:</span><span>${new Date().toLocaleString()}</span></div>
       </div>
-      <div class="py-2 text-xs font-mono space-y-1 border-b-2 border-slate-900">
-        <div class="flex justify-between"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Taken${cf.marketCashIsExtra ? ' (+)' : ' (Incl)'}:</span><span>${formatLKR(cf.marketCashTaken)}</span></div>` : ''}
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between font-bold"><span>Total Starting Pool:</span><span>${formatLKR(cf.totalStartingCash || cf.openingBalance || 0)}</span></div>` : ''}
-        <div class="flex justify-between"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
-        ${(cf.marketCashTaken || 0) > 0 ? `<div class="flex justify-between"><span>Market Cash Bal:</span><span>${formatLKR(cf.marketCashBalance || 0)}</span></div>` : ''}
-        <div class="flex justify-between"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
-        <div class="flex justify-between"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
-        <div class="flex justify-between"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
-        ${(cf.nonCashReceived || 0) > 0 ? `<div class="flex justify-between"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
-        ${(cf.ownerDrawings || 0) > 0 ? `<div class="flex justify-between"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
-        <div class="flex justify-between font-bold"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
-        <div class="flex justify-between font-bold border-t border-slate-900 pt-1"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
-        <div class="flex justify-between text-sm font-black border-t-2 border-slate-900 pt-1">
+      <div style="padding:5px 0; font-size:11px; font-family:monospace; line-height:1.45; border-bottom:1.5px solid #000;">
+        <div style="display:flex; justify-content:space-between;"><span>Opening Balance:</span><span>${formatLKR(cf.openingBalance || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Market Cash Taken${cf.marketCashIsExtra ? ' (+)' : ' (Incl)'}:</span><span>${formatLKR(cf.marketCashTaken)}</span></div>` : ''}
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between; font-weight:700;"><span>Total Starting Pool:</span><span>${formatLKR(cf.totalStartingCash || cf.openingBalance || 0)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between;"><span>Market Purchases:</span><span>-${formatLKR(cf.marketPurchases || 0)}</span></div>
+        ${(cf.marketCashTaken || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Market Cash Bal:</span><span>${formatLKR(cf.marketCashBalance || 0)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between;"><span>Supplier Bills Paid:</span><span>-${formatLKR(cf.supplierCreditPaid || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Salaries Paid:</span><span>-${formatLKR(cf.salariesPaid || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Other Expenses:</span><span>-${formatLKR(cf.otherExpenses || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Total Outflows:</span><span>${formatLKR(cf.totalOutflows || 0)}</span></div>
+        ${(cf.nonCashReceived || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Card/QR/Bank:</span><span>${formatLKR(cf.nonCashReceived)}</span></div>` : ''}
+        ${(cf.ownerDrawings || 0) > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Owner/Banked:</span><span>${formatLKR(cf.ownerDrawings)}</span></div>` : ''}
+        <div style="display:flex; justify-content:space-between; font-weight:700;"><span>Closing Hand Cash:</span><span>${formatLKR(cf.closingHandCash || 0)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; border-top:1px solid #000; padding-top:3px; margin-top:3px;"><span>Est. Total Sales:</span><span>${formatLKR(Math.max(0, cf.impliedSales || 0))}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; border-top:2px solid #000; padding-top:4px; margin-top:4px;">
           <span>${isProfit ? 'NET PROFIT:' : 'NET LOSS:'}</span>
           <span>${isProfit ? '+' : ''}${formatLKR(cf.netCashProfit || 0)}</span>
         </div>
         ${(cf.supplierCreditPaid || 0) > 0 ? `
-          <div class="flex justify-between text-[11px] font-bold">
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; font-weight:700; margin-top:2px;">
             <span>Excl. Old Debt Paid:</span>
             <span>${(cf.operatingExclDebt || 0) >= 0 ? '+' : ''}${formatLKR(cf.operatingExclDebt || 0)}</span>
           </div>
         ` : ''}
       </div>
-      ${cf.notes ? `<div class="text-[10px] italic py-1 font-mono">Notes: ${cf.notes}</div>` : ''}
-      <div class="text-center pt-4 text-xs font-mono">
+      ${cf.notes ? `<div style="font-size:10px; font-style:italic; padding:4px 0; font-family:monospace;">Notes: ${cf.notes}</div>` : ''}
+      <div style="text-align:center; padding-top:14px; font-size:11px; font-family:monospace;">
         <div>Prepared By: __________________</div>
-        <div class="mt-3">Owner Signature: __________________</div>
+        <div style="margin-top:14px;">Owner Signature: __________________</div>
       </div>
     `;
 
-    const printArea = document.getElementById('thermalReceiptPrintArea');
+    await this._printThermalSlip(htmlContent, `CashFlow_${cf.date}`);
+  },
+
+  async downloadMonthlyCashFlowA4PDF(overrideMonth = null) {
+    const monthFilter = overrideMonth || document.getElementById('shiftHistoryMonthFilter')?.value || this.getDateStr(new Date()).slice(0, 7);
+    const storeName = (await getSetting('store_name', 'SUPERMARKET')) || 'SUPERMARKET';
+    const storeAddress = await getSetting('store_address', '');
+    const storePhone = await getSetting('store_phone', '');
+    const storeLogo = await getSetting('store_logo', null);
+
+    const allShifts = await db.shifts.toArray();
+    const allSales = await db.sales.toArray();
+    const rawExpenses = await db.expenses.toArray();
+    const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
+
+    const matchMonth = (d) => {
+      const ds = this.getDateStr(d);
+      return ds && ds.startsWith(monthFilter);
+    };
+
+    const cfRows = allShifts
+      .filter(s => s.entryType === 'cashflow' && matchMonth(s.date || s.startTime))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    const posMonthSales = allSales.filter(s => matchMonth(s.timestamp || s.date));
+    const posMonthTotal = posMonthSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
+    const expMonthTotal = allExpenses.filter(e => matchMonth(e.date || e.timestamp)).reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+    // Totals across Cash-Flow entries
+    const totOpenPool = cfRows.reduce((acc, c) => acc + (Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0), 0);
+    const totMarketTaken = cfRows.reduce((acc, c) => acc + (Number(c.marketCashTaken) || 0), 0);
+    const totMarketPurch = cfRows.reduce((acc, c) => acc + (Number(c.marketPurchases) || 0), 0);
+    const totSupplierPaid = cfRows.reduce((acc, c) => acc + (Number(c.supplierCreditPaid) || 0), 0);
+    const totSalaries = cfRows.reduce((acc, c) => acc + (Number(c.salariesPaid) || 0), 0);
+    const totOtherExp = cfRows.reduce((acc, c) => acc + (Number(c.otherExpenses) || 0), 0);
+    const totOutflows = cfRows.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+    const totClosing = cfRows.reduce((acc, c) => acc + (Number(c.closingHandCash) || 0), 0);
+    const totEstSales = cfRows.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+    const totNetProfit = cfRows.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+    const totExclDebt = cfRows.reduce((acc, c) => acc + (Number(c.operatingExclDebt !== undefined ? c.operatingExclDebt : c.netCashProfit) || 0), 0);
+
+    const a4BodyHtml = `
+      <div style="font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; color: #0f172a;">
+        <div class="no-print" style="background:#0f172a; color:#fff; padding:10px 16px; border-radius:10px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div style="font-size:12px;">📄 <strong>A4 PDF Report Ready</strong> — Click Print/Save PDF and choose <em>"Save as PDF"</em> (A4 Portrait).</div>
+          <button onclick="window.print()" style="background:#0284c7; color:#fff; border:none; padding:7px 14px; border-radius:8px; font-weight:700; font-size:12px; cursor:pointer;">🖨️ Print / Save A4 PDF</button>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:14px;">
+          <div>
+            ${storeLogo ? `<img src="${storeLogo}" style="max-height:44px; margin-bottom:4px;" />` : ''}
+            <h1 style="font-size:18px; font-weight:800; margin:0; text-transform:uppercase;">${storeName}</h1>
+            <div style="font-size:10px; color:#475569;">${storeAddress}${storePhone ? ` &bull; Tel: ${storePhone}` : ''}</div>
+          </div>
+          <div style="text-align:right; font-size:10.5px; color:#334155;">
+            <div style="font-size:13px; font-weight:800; color:#0284c7;">MONTHLY CASH-FLOW P&amp;L REPORT</div>
+            <div>Month: <strong>${monthFilter}</strong> &bull; Entries: <strong>${cfRows.length} Days</strong></div>
+            <div>Generated: <strong>${new Date().toLocaleString()}</strong></div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">EST. CASH-FLOW SALES</div>
+            <div style="font-size:13px; font-weight:800; color:#0284c7; font-family:monospace;">${formatLKR(Math.max(0, totEstSales))}</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">TOTAL OUTFLOWS / EXP</div>
+            <div style="font-size:13px; font-weight:800; color:#dc2626; font-family:monospace;">${formatLKR(totOutflows)}</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:#64748b; font-weight:700;">MARKET CASH / PURCHASES</div>
+            <div style="font-size:12px; font-weight:800; color:#0f766e; font-family:monospace;">${formatLKR(totMarketTaken)} / ${formatLKR(totMarketPurch)}</div>
+          </div>
+          <div style="background:${totNetProfit >= 0 ? '#ecfdf5' : '#fef2f2'}; border:1px solid ${totNetProfit >= 0 ? '#86efac' : '#fecaca'}; padding:8px; border-radius:6px;">
+            <div style="font-size:9px; color:${totNetProfit >= 0 ? '#166534' : '#991b1b'}; font-weight:700;">MONTHLY NET P&amp;L</div>
+            <div style="font-size:13px; font-weight:800; color:${totNetProfit >= 0 ? '#15803d' : '#dc2626'}; font-family:monospace;">${totNetProfit >= 0 ? '+' : ''}${formatLKR(totNetProfit)}</div>
+          </div>
+        </div>
+
+        <table style="width:100%; border-collapse:collapse; font-size:9.5px; margin-bottom:14px;">
+          <thead>
+            <tr style="background:#f1f5f9; border-top:1px solid #94a3b8; border-bottom:2px solid #475569;">
+              <th style="padding:5px; text-align:left;">Date</th>
+              <th style="padding:5px; text-align:right;">Open+Mkt</th>
+              <th style="padding:5px; text-align:right;">Mkt Cash</th>
+              <th style="padding:5px; text-align:right;">Mkt Purch</th>
+              <th style="padding:5px; text-align:right;">Supp Bills</th>
+              <th style="padding:5px; text-align:right;">Salaries</th>
+              <th style="padding:5px; text-align:right;">Other Exp</th>
+              <th style="padding:5px; text-align:right;">Est. Sales</th>
+              <th style="padding:5px; text-align:right;">Hand Cash</th>
+              <th style="padding:5px; text-align:right;">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cfRows.length === 0 ? `<tr><td colspan="10" style="text-align:center; padding:18px; color:#64748b;">No Cash-Flow P&amp;L entries recorded for ${monthFilter}.</td></tr>` :
+              cfRows.map(c => {
+                const startP = Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0;
+                const p = Number(c.netCashProfit) || 0;
+                return `
+                  <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:4px 5px; font-family:monospace; font-weight:700;">${c.date}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(startP)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.marketCashTaken || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.marketPurchases || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.supplierCreditPaid || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.salariesPaid || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace;">${formatLKR(c.otherExpenses || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:700; color:#0284c7;">${formatLKR(Math.max(0, c.impliedSales || 0))}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:700;">${formatLKR(c.closingHandCash || 0)}</td>
+                    <td style="padding:4px 5px; text-align:right; font-family:monospace; font-weight:800; color:${p >= 0 ? '#16a34a' : '#dc2626'};">${p >= 0 ? '+' : ''}${formatLKR(p)}</td>
+                  </tr>
+                `;
+              }).join('')}
+          </tbody>
+          ${cfRows.length > 0 ? `
+            <tfoot>
+              <tr style="background:#f1f5f9; border-top:2px solid #475569; font-weight:800; font-family:monospace;">
+                <td style="padding:5px;">TOTAL</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totOpenPool)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totMarketTaken)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totMarketPurch)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totSupplierPaid)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totSalaries)}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totOtherExp)}</td>
+                <td style="padding:5px; text-align:right; color:#0284c7;">${formatLKR(Math.max(0, totEstSales))}</td>
+                <td style="padding:5px; text-align:right;">${formatLKR(totClosing)}</td>
+                <td style="padding:5px; text-align:right; color:${totNetProfit >= 0 ? '#16a34a' : '#dc2626'};">${totNetProfit >= 0 ? '+' : ''}${formatLKR(totNetProfit)}</td>
+              </tr>
+            </tfoot>
+          ` : ''}
+        </table>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px;">
+          <div>
+            <strong>Cash-Flow Breakdown (${monthFilter}):</strong><br/>
+            &bull; Market Goods Purchases: <strong>${formatLKR(totMarketPurch)}</strong><br/>
+            &bull; Supplier Credit Bills Paid: <strong>${formatLKR(totSupplierPaid)}</strong><br/>
+            &bull; Salaries Paid: <strong>${formatLKR(totSalaries)}</strong> &bull; Other Expenses: <strong>${formatLKR(totOtherExp)}</strong><br/>
+            &bull; Operating P&amp;L Excl. Old Supplier Debt: <strong style="color:${totExclDebt >= 0 ? '#16a34a' : '#dc2626'};">${totExclDebt >= 0 ? '+' : ''}${formatLKR(totExclDebt)}</strong>
+          </div>
+          <div>
+            <strong>System POS Activity (${monthFilter}):</strong><br/>
+            &bull; POS Billed Sales (${posMonthSales.length} bills): <strong>${formatLKR(posMonthTotal)}</strong><br/>
+            &bull; Logged Operational Expenses Tab: <strong>${formatLKR(expMonthTotal)}</strong><br/>
+            &bull; Cash-Flow Days Recorded: <strong>${cfRows.length} Days</strong>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:36px; padding-top:12px; border-top:1px solid #cbd5e1; font-size:10px;">
+          <div>Prepared By: __________________________</div>
+          <div>Checked By: __________________________</div>
+          <div>Owner Signature: __________________________</div>
+        </div>
+      </div>
+    `;
+
+    const printWin = window.open('', '_blank', 'width=920,height=720,top=40,left=60');
+    if (printWin) {
+      const openScript = '<' + 'script>';
+      const closeScript = '<' + '/script>';
+      printWin.document.open();
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CashFlow_Monthly_Report_${monthFilter}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 14px; background: #fff; color: #0f172a; font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; }
+  @media print {
+    .no-print { display: none !important; }
+    body { padding: 0; }
+  }
+</style>
+</head>
+<body>
+  ${a4BodyHtml}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 150);
+    };
+  ${closeScript}
+</body>
+</html>`);
+      printWin.document.close();
+      return;
+    }
+
+    // Fallback: use #a4ReportPrintArea
+    const printArea = document.getElementById('a4ReportPrintArea');
     if (printArea) {
-      printArea.innerHTML = htmlContent;
-      document.body.classList.add('printing-receipt');
+      printArea.innerHTML = a4BodyHtml;
+      document.body.classList.add('printing-a4-report');
       window.print();
       setTimeout(() => {
-        document.body.classList.remove('printing-receipt');
-      }, 1000);
+        document.body.classList.remove('printing-a4-report');
+      }, 1200);
     }
   }
 };
@@ -16367,6 +16662,7 @@ const ReportsManager = {
     const allSuppliers = await db.suppliers.toArray();
     const allPurchases = await db.purchases.toArray();
     const allReturns = await db.returns.toArray();
+    const allShifts = db.shifts ? await db.shifts.toArray() : [];
 
     // Filter by Date (using consistent local YYYY-MM-DD bounds)
     const inRange = (rawDate) => {
@@ -16381,6 +16677,7 @@ const ReportsManager = {
     const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
     const filteredPurchases = allPurchases.filter(p => inRange(p.date || p.timestamp));
     const filteredReturns = allReturns.filter(r => inRange(r.date || r.timestamp));
+    const filteredCashFlow = allShifts.filter(s => s.entryType === 'cashflow' && inRange(s.date || s.startTime));
 
     // KPI Calculations
     const totalRevenue = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
@@ -16429,6 +16726,7 @@ const ReportsManager = {
       suppliers: allSuppliers,
       purchases: filteredPurchases,
       returns: filteredReturns,
+      cashFlow: filteredCashFlow,
       totalRevenue,
       totalCOGS,
       grossProfit,
@@ -16803,6 +17101,57 @@ const ReportsManager = {
           </tbody>
         </table>
       `;
+    } else if (type === 'cashflow_report') {
+      if (titleEl) titleEl.textContent = 'Cash-Flow Day Closing P&L Report (මුදල් ප්‍රවාහ ලාභ/අලාභ)';
+      const sortedCF = [...(data.cashFlow || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      const totEstSales = sortedCF.reduce((acc, c) => acc + (Number(c.impliedSales) || 0), 0);
+      const totOutflows = sortedCF.reduce((acc, c) => acc + (Number(c.totalOutflows) || 0), 0);
+      const totProfit = sortedCF.reduce((acc, c) => acc + (Number(c.netCashProfit) || 0), 0);
+      html = `
+        <div class="p-3 bg-slate-850 border-b border-slate-800 flex flex-wrap justify-between items-center text-xs font-mono px-4 gap-2">
+          <div>Days Recorded: <strong class="text-amber-400">${sortedCF.length}</strong></div>
+          <div>Est. Sales: <strong class="text-sky-400">${formatLKR(Math.max(0, totEstSales))}</strong></div>
+          <div>Total Outflows: <strong class="text-rose-400">${formatLKR(totOutflows)}</strong></div>
+          <div>Net P&amp;L: <strong class="${totProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${totProfit >= 0 ? '+' : ''}${formatLKR(totProfit)}</strong></div>
+        </div>
+        <table class="w-full text-left">
+          <thead class="bg-slate-850 text-slate-400 uppercase text-[11px] font-bold border-b border-slate-800">
+            <tr>
+              <th class="p-3">Date</th>
+              <th class="p-3 text-right">Open+Mkt</th>
+              <th class="p-3 text-right">Mkt Cash</th>
+              <th class="p-3 text-right">Mkt Purch</th>
+              <th class="p-3 text-right">Supp Bills</th>
+              <th class="p-3 text-right">Salaries</th>
+              <th class="p-3 text-right">Other Exp</th>
+              <th class="p-3 text-right">Est. Sales</th>
+              <th class="p-3 text-right">Hand Cash</th>
+              <th class="p-3 text-right">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedCF.length === 0 ? `<tr><td colspan="10" class="text-center py-6 text-slate-500">No Cash-Flow P&amp;L entries in this period.</td></tr>` :
+              sortedCF.map(c => {
+                const startP = Number(c.totalStartingCash !== undefined ? c.totalStartingCash : c.openingBalance) || 0;
+                const p = Number(c.netCashProfit) || 0;
+                return `
+                  <tr class="border-b border-slate-800/80 hover:bg-slate-800/40 text-xs font-mono">
+                    <td class="p-3 font-bold text-slate-200">${c.date}</td>
+                    <td class="p-3 text-right text-slate-300">${formatLKR(startP)}</td>
+                    <td class="p-3 text-right text-teal-300">${formatLKR(c.marketCashTaken || 0)}</td>
+                    <td class="p-3 text-right text-amber-300">${formatLKR(c.marketPurchases || 0)}</td>
+                    <td class="p-3 text-right text-rose-300">${formatLKR(c.supplierCreditPaid || 0)}</td>
+                    <td class="p-3 text-right text-orange-300">${formatLKR(c.salariesPaid || 0)}</td>
+                    <td class="p-3 text-right text-pink-300">${formatLKR(c.otherExpenses || 0)}</td>
+                    <td class="p-3 text-right font-bold text-sky-400">${formatLKR(Math.max(0, c.impliedSales || 0))}</td>
+                    <td class="p-3 text-right font-bold text-slate-100">${formatLKR(c.closingHandCash || 0)}</td>
+                    <td class="p-3 text-right font-black ${p >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${p >= 0 ? '+' : ''}${formatLKR(p)}</td>
+                  </tr>
+                `;
+              }).join('')}
+          </tbody>
+        </table>
+      `;
     }
 
     container.innerHTML = html;
@@ -16905,6 +17254,7 @@ const ReportsManager = {
     const allExpenses = rawExpenses.filter(e => !e.category || !e.category.toLowerCase().includes('farmer'));
     const allProducts = await db.products.toArray();
     const allCustomers = await db.customers.toArray();
+    const allShifts = db.shifts ? await db.shifts.toArray() : [];
 
     const inRange = (rawDate) => {
       const ds = this.getDateStr(rawDate);
@@ -16915,6 +17265,15 @@ const ReportsManager = {
     const saleIds = new Set(filteredSales.map(s => s.id));
     const filteredItems = allSaleItems.filter(i => saleIds.has(i.saleId));
     const filteredExpenses = allExpenses.filter(e => inRange(e.date || e.timestamp));
+    const filteredCashFlow = allShifts.filter(s => s.entryType === 'cashflow' && inRange(s.date || s.startTime)).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    if (this.currentReportType === 'cashflow_report' && window.ShiftManager && typeof ShiftManager.downloadMonthlyCashFlowA4PDF === 'function') {
+      const monthMatch = (fromStr && fromStr.length >= 7 && fromStr.slice(0, 7) === toStr.slice(0, 7))
+        ? fromStr.slice(0, 7)
+        : this.getDateStr(new Date()).slice(0, 7);
+      await ShiftManager.downloadMonthlyCashFlowA4PDF(monthMatch);
+      return;
+    }
 
     const totalSales = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
     let totalCOGS = 0;
@@ -16937,7 +17296,8 @@ const ReportsManager = {
       stock_valuation: 'STOCK VALUATION & INVENTORY AUDIT REPORT',
       customer_credit: 'CUSTOMER CREDIT ACCOUNTS & BALANCES REPORT',
       cashier_sales: 'CASHIER PERFORMANCE & SHIFT CLOSING REPORT',
-      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT'
+      expenses_report: 'OPERATIONAL EXPENSES & WAGES BREAKDOWN REPORT',
+      cashflow_report: 'CASH-FLOW DAY CLOSING P&L REPORT'
     };
 
     // Prepare company map if needed for A4
@@ -17148,6 +17508,43 @@ const ReportsManager = {
       </div>
     `;
 
+    const printWin = window.open('', '_blank', 'width=920,height=720,top=40,left=60');
+    if (printWin) {
+      const openScript = '<' + 'script>';
+      const closeScript = '<' + '/script>';
+      printWin.document.open();
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Report_${this.currentReportType}_${fromStr}_to_${toStr}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 14px; background: #fff; color: #0f172a; font-family: 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif; font-size: 11px; line-height: 1.4; }
+  .a4-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  .a4-table th { background: #f1f5f9; border-top: 1px solid #94a3b8; border-bottom: 2px solid #475569; padding: 6px 8px; text-align: left; font-weight: 700; color: #1e293b; }
+  .a4-table td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; color: #334155; }
+  .a4-table tr:nth-child(even) td { background: #f8fafc; }
+  @media print { body { padding: 0; } }
+</style>
+</head>
+<body>
+  ${htmlContent}
+  ${openScript}
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 150);
+    };
+  ${closeScript}
+</body>
+</html>`);
+      printWin.document.close();
+      return;
+    }
+
     const printArea = document.getElementById('a4ReportPrintArea');
     if (printArea) {
       printArea.innerHTML = htmlContent;
@@ -17250,10 +17647,6 @@ const BackupManager = {
         el.value = val;
       }
     });
-    const smsAutoEl = document.getElementById('setting_sms_auto_credit');
-    if (smsAutoEl && !settingMap.has('sms_auto_credit')) {
-      smsAutoEl.checked = true;
-    }
   },
 
   // Load and apply store logo from Dexie DB / LocalStorage
@@ -17394,7 +17787,7 @@ const BackupManager = {
       'store_email', 'store_vat_no', 'tax_rate', 'loyalty_earn_rate',
       'loyalty_redeem_value', 'thermal_width', 'receipt_footer',
       'auto_print_receipt', 'beep_sound_enabled',
-      'sms_business_name', 'sms_language', 'sms_auto_credit',
+      'sms_business_name', 'sms_language',
       'sms_send_mode', 'sms_traccar_url', 'sms_traccar_token',
       'sms_dongle_type', 'sms_dongle_ip',
       'sms_dongle_password', 'sms_dongle_com_port', 'sms_bridge_url'
