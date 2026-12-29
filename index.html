@@ -37,7 +37,7 @@
     if ('caches' in window) {
       caches.keys().then(function(names) {
         for (var n of names) {
-          if (n !== 'lankapos-v4.1.3-firestore-sync-fix') {
+          if (n !== 'lankapos-v4.1.4-collection-sms-whatsapp') {
             caches.delete(n);
           }
         }
@@ -6071,7 +6071,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
   <!-- ================================================================
        MODAL: Send SMS Preview & Dispatch
        ================================================================ -->
-  <div id="smsSendModal" class="app-modal fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+  <div id="smsSendModal" class="app-modal fixed inset-0 z-[130] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 hidden">
     <div class="w-full max-w-md bg-slate-900 border border-indigo-700/60 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-3.5">
       <div class="flex items-center justify-between pb-3 border-b border-slate-800">
         <div>
@@ -6107,8 +6107,11 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
 
       <div class="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
-        <button type="button" onclick="SMSManager.sendFromModal()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 cursor-pointer">
+        <button type="button" onclick="SMSManager.sendFromModal()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 cursor-pointer whitespace-nowrap">
           <span>📲</span> <span id="smsModalPrimarySendLabel">Send SMS (Traccar / Gateway)</span>
+        </button>
+        <button type="button" onclick="SMSManager.sendWhatsAppFromModal()" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap" title="Send via WhatsApp">
+          <span>💬</span> <span>WhatsApp</span>
         </button>
         <button id="smsModalGatewayFallbackBtn" type="button" onclick="SMSManager.sendFromModal({ forceGateway: true })" class="hidden px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-700/60 rounded-xl font-bold text-[11px] transition cursor-pointer" title="Send using Traccar Token Gateway instead">
           Gateway
