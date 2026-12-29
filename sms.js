@@ -1013,6 +1013,7 @@ const SMSManager = {
   // Detect if currently running on a mobile phone/tablet so SMS can open directly on-device
   isMobileDevice() {
     try {
+      if (typeof document !== 'undefined' && document.body && document.body.classList.contains('force-mobile-mode')) return true;
       const ua = (navigator.userAgent || navigator.vendor || '').toLowerCase();
       if (/android|iphone|ipod|ipad|mobile|blackberry|iemobile|opera mini/.test(ua)) return true;
       if (typeof window !== 'undefined' && window.innerWidth < 768 && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
@@ -1020,6 +1021,19 @@ const SMSManager = {
       }
     } catch (e) {}
     return false;
+  },
+
+  sendWhatsAppFromModal() {
+    const rawPhone = document.getElementById('smsModalPhoneInput')?.value.trim() || '';
+    const message = document.getElementById('smsModalMessageInput')?.value || '';
+    const normalized = this.normalizePhone(rawPhone);
+    if (!normalized) {
+      alert('කරුණාකර වලංගු දුරකථන අංකයක් ඇතුළත් කරන්න (Please enter a valid phone number).');
+      return;
+    }
+    const waDigits = normalized.replace(/[^0-9]/g, '');
+    const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(message || '')}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
   },
 
   // =========================================================

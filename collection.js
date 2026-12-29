@@ -413,17 +413,21 @@ const CollectionApp = {
             </div>
           </div>
 
-          <div class="grid grid-cols-12 gap-2">
+          <div class="grid grid-cols-12 gap-1.5">
             <button type="button" onclick="CollectionApp.openCollectModal('${this.esc(c.id)}')"
-                    class="col-span-5 py-2.5 px-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 shadow-md shadow-emerald-600/25 cursor-pointer">
+                    class="col-span-4 py-2.5 px-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 shadow-md shadow-emerald-600/25 cursor-pointer whitespace-nowrap">
               <span>💰</span> <span>අයවීම</span>
             </button>
             <button type="button" onclick="CollectionApp.openAddCreditModal('${this.esc(c.id)}')"
-                    class="col-span-5 py-2.5 px-2 bg-amber-950/90 hover:bg-amber-900 active:scale-[0.98] border border-amber-700/80 text-amber-300 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer">
-              <span>➕</span> <span>ණය දැමීම</span>
+                    class="col-span-4 py-2.5 px-1.5 bg-amber-950/90 hover:bg-amber-900 active:scale-[0.98] border border-amber-700/80 text-amber-300 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap">
+              <span>➕</span> <span>ණය</span>
+            </button>
+            <button type="button" onclick="CollectionApp.openCustomerSms('${this.esc(c.id)}')"
+                    class="col-span-2 py-2.5 bg-indigo-700 hover:bg-indigo-600 active:scale-[0.98] text-white rounded-xl text-sm font-bold flex items-center justify-center cursor-pointer shadow-sm" title="SMS / WhatsApp යවන්න">
+              📲
             </button>
             <button type="button" onclick="CollectionApp.openCustomerHistory('${this.esc(c.id)}')"
-                    class="col-span-2 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center cursor-pointer" title="ඉතිහාසය">
+                    class="col-span-2 py-2.5 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 rounded-xl text-sm font-bold flex items-center justify-center cursor-pointer" title="ඉතිහාසය">
               📋
             </button>
           </div>
@@ -535,21 +539,21 @@ const CollectionApp = {
       CustomerManager.renderCreditTab().catch(() => {});
     }
 
-    // Optional SMS / Receipt sharing
-    if (cust.phone && window.SMSManager && typeof SMSManager.openCustomerBalanceSmsModal === 'function') {
+    // Offer 1-tap Payment Receipt SMS / WhatsApp right after saving collection
+    if (window.SMSManager && typeof SMSManager.openCreditPaymentSmsModal === 'function') {
       const sendSms = confirm(
         `✅ ${cust.name} ගෙන් ${this.fmt(amount)} ලැබුණි!\n` +
         `පෙර ණය: ${this.fmt(prevBalance)}\n` +
         `නව ශේෂය: ${this.fmt(remainingBalance)}\n` +
         `රිසිට්පත: ${receiptNo}\n\n` +
-        `පාරිභෝගිකයාට SMS පණිවිඩයක් යැවීමට අවශ්‍යද?`
+        `පාරිභෝගිකයාට SMS / WhatsApp රිසිට්පත යැවීමට අවශ්‍යද?`
       );
       if (sendSms) {
         try {
           if (typeof SMSManager.currentReceiptContext !== 'undefined') {
             SMSManager.currentReceiptContext = { type: 'credit_payment', record: paymentRecord };
           }
-          await SMSManager.openCustomerBalanceSmsModal(cust.id);
+          await SMSManager.openCreditPaymentSmsModal(paymentRecord);
         } catch (e) {}
       }
     }
@@ -635,20 +639,29 @@ const CollectionApp = {
       CustomerManager.renderCreditTab().catch(() => {});
     }
 
-    if (cust.phone && window.SMSManager && typeof SMSManager.offerDirectCreditSms === 'function') {
-      try {
-        SMSManager.offerDirectCreditSms({
-          customerId: cust.id,
-          customerName: cust.name,
-          phone: cust.phone,
-          prevBalance: prevBal,
-          addedAmount: amount,
-          newBalance: newBal,
-          date,
-          refNo,
-          notes
-        });
-      } catch (e) {}
+    // Offer 1-tap Direct Credit SMS / WhatsApp right after adding credit
+    if (window.SMSManager && typeof SMSManager.openDirectCreditSmsModal === 'function') {
+      const sendSms = confirm(
+        `✅ ${cust.name} ගිණුමට ${this.fmt(amount)} ණය එකතු කළා!\n` +
+        `පෙර ණය: ${this.fmt(prevBal)}\n` +
+        `නව ශේෂය: ${this.fmt(newBal)}\n\n` +
+        `පාරිභෝගිකයාට SMS / WhatsApp පණිවිඩයක් යැවීමට අවශ්‍යද?`
+      );
+      if (sendSms) {
+        try {
+          await SMSManager.openDirectCreditSmsModal({
+            customerId: cust.id,
+            customerName: cust.name,
+            phone: cust.phone || '',
+            prevBalance: prevBal,
+            addedAmount: amount,
+            newBalance: newBal,
+            date,
+            refNo,
+            notes
+          });
+        } catch (e) {}
+      }
     }
   },
 
@@ -816,6 +829,44 @@ const CollectionApp = {
         </div>
       </div>
     `).join('');
+  },
+
+  async openCustomerSms(custId) {
+    const cust = await this.findCustomer(custId);
+    if (!cust) return;
+    if (window.SMSManager && typeof SMSManager.openCustomerBalanceSmsModal === 'function') {
+      await SMSManager.openCustomerBalanceSmsModal(cust.id);
+    } else {
+      this.showToast('SMS module not ready', 'error');
+    }
+  },
+
+  async openFarmerSms(farmerId) {
+    let farmer = await db.farmers.get(farmerId);
+    if (!farmer && !isNaN(Number(farmerId))) farmer = await db.farmers.get(Number(farmerId));
+    if (!farmer) {
+      const all = await db.farmers.toArray();
+      farmer = all.find(f => String(f.id) === String(farmerId));
+    }
+    if (!farmer) return;
+    if (!window.SMSManager || typeof SMSManager._openModal !== 'function') {
+      this.showToast('SMS module not ready', 'error');
+      return;
+    }
+    const cfg = await SMSManager.getConfig();
+    const bal = Number(farmer.outstandingBalance || 0);
+    const biz = SMSManager.cleanText(cfg.businessName);
+    const today = this.todayStr();
+    SMSManager._openModal({
+      title: `Farmer SMS (${farmer.farmerCode || ''})`,
+      customerId: null,
+      customerName: farmer.name || 'Farmer',
+      phone: farmer.phone || '',
+      lang: cfg.lang || 'si',
+      buildMessage: (lang) => lang === 'si'
+        ? `[${biz}]\nදිනය: ${today}\nගොවියා: ${farmer.name}\nගෙවීමට ඇති මුළු මුදල: ${this.fmt(bal)}\n${cfg.storePhone ? 'Tel: ' + cfg.storePhone : 'ස්තූතියි!'}`
+        : `[${biz}]\nDate: ${today}\nFarmer: ${farmer.name}\nPending Balance: ${this.fmt(bal)}\n${cfg.storePhone ? 'Tel: ' + cfg.storePhone : 'Thank you!'}`
+    });
   },
 
   sendSmsFromHistoryModal() {
@@ -1427,13 +1478,17 @@ const CollectionApp = {
               <div class="text-base font-black font-mono ${bal > 0 ? 'text-amber-400' : 'text-emerald-400'}">${this.fmt(bal)}</div>
             </div>
           </div>
-          <div class="grid grid-cols-12 gap-2">
+          <div class="grid grid-cols-12 gap-1.5">
             <button type="button" onclick="CollectionApp.quickIntakeForFarmer('${this.esc(f.id)}')"
-                    class="col-span-7 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold cursor-pointer">
-              ➕ බාරගැනීම (Intake)
+                    class="col-span-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-extrabold cursor-pointer">
+              ➕ බාරගැනීම
+            </button>
+            <button type="button" onclick="CollectionApp.openFarmerSms('${this.esc(f.id)}')"
+                    class="col-span-2 py-2 bg-indigo-700 hover:bg-indigo-600 text-white rounded-xl text-sm font-bold flex items-center justify-center cursor-pointer" title="SMS / WhatsApp යවන්න">
+              📲
             </button>
             <button type="button" onclick="CollectionApp.openFarmerHistory('${this.esc(f.id)}')"
-                    class="col-span-5 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer">
+                    class="col-span-4 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-xl text-[11px] font-bold cursor-pointer">
               📋 ඉතිහාසය
             </button>
           </div>
