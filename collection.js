@@ -176,17 +176,38 @@ const CollectionApp = {
       }
     }
 
-    // Online/offline dot
+    // Online/offline + pending queue status indicator
     const dot = document.getElementById('colSyncDot');
     const syncText = document.getElementById('colSyncText');
     const isOnline = navigator.onLine;
+    const pendingOps = (typeof window.OfflineQueueManager !== 'undefined' && OfflineQueueManager.pendingCount) || 0;
     if (dot) {
-      dot.className = isOnline
-        ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse'
-        : 'w-2 h-2 rounded-full bg-amber-400';
+      dot.className = !isOnline
+        ? 'w-2 h-2 rounded-full bg-rose-400'
+        : pendingOps > 0
+        ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'
+        : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
     }
     if (syncText) {
-      syncText.textContent = isOnline ? 'Live Sync' : 'Offline';
+      syncText.textContent = !isOnline ? 'Offline' : (pendingOps > 0 ? `Syncing (${pendingOps})` : 'Live Sync');
+    }
+  },
+
+  async forceSyncNow() {
+    this.showToast('🔄 Live data refresh කරමින්...', 'warning');
+    try {
+      if (typeof window.db !== 'undefined' && typeof db.reconnect === 'function') {
+        db.reconnect();
+      }
+      await new Promise(r => setTimeout(r, 900));
+      await this.refreshActiveView();
+      const pendingOps = (typeof window.OfflineQueueManager !== 'undefined' && OfflineQueueManager.pendingCount) || 0;
+      this.showToast(
+        pendingOps > 0 ? `⚠️ Pending sync: ${pendingOps}` : '✅ Live data updated!',
+        pendingOps > 0 ? 'warning' : 'success'
+      );
+    } catch (e) {
+      this.showToast('Sync error. Check internet connection.', 'error');
     }
   },
 

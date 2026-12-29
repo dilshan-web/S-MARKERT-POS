@@ -37,7 +37,7 @@
     if ('caches' in window) {
       caches.keys().then(function(names) {
         for (var n of names) {
-          if (n !== 'lankapos-v4.1.2-full-history-mobile-sms') {
+          if (n !== 'lankapos-v4.1.3-firestore-sync-fix') {
             caches.delete(n);
           }
         }
@@ -6675,6 +6675,10 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <button id="colSyncRefreshBtn" type="button" onclick="CollectionApp.forceSyncNow()"
+                class="p-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 rounded-xl text-xs cursor-pointer" title="Force Live Sync / Refresh">
+          🔄
+        </button>
         <button id="colBackToPosBtn" type="button" onclick="CollectionApp.backToMainApp()"
                 class="hidden px-2.5 py-1.5 bg-sky-700 hover:bg-sky-600 text-white rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer">
           <span>←</span> <span>POS</span>

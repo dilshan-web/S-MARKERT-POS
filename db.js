@@ -189,6 +189,10 @@ const OfflineQueueManager = (function () {
     get isOnline() { return navigator.onLine; },
     get pendingCount() { return _loadQueue().length; },
 
+    getPendingForCollection(colName) {
+      return _loadQueue().filter(op => op && op.collection === colName);
+    },
+
     enqueue(op) { _addToQueue(op); },
 
     clearQueue() {
@@ -557,28 +561,76 @@ class FirestoreCollection {
     let isFirstSnapshot = true;
 
     this.unsubscribeSnapshot = sdk.onSnapshot(colRef, (snapshot) => {
-      snapshot.docChanges().forEach((change) => {
-        const docId = change.doc.id;
-        const data = change.doc.data();
-        let id = data.id !== undefined ? data.id : docId;
-        if (data.id === undefined && !isNaN(Number(docId)) && docId.trim() !== '') {
-          id = Number(docId);
-        }
-        const item = { ...data, id };
-        if (this.name === 'settings' && data.key) {
-          item.key = data.key;
-        }
+      const fromCache = Boolean(snapshot && snapshot.metadata && snapshot.metadata.fromCache);
 
-        if (change.type === 'removed') {
-          this.docsMap.delete(docId);
-        } else {
-          this.docsMap.set(docId, item);
-        }
-
-        this.listeners.forEach(fn => {
-          try { fn(item, change.type); } catch (e) {}
+      if (isFirstSnapshot && !fromCache) {
+        // Authoritative initial server snapshot: rebuild docsMap cleanly so deleted/stale
+        // localStorage ghost records and mismatched-ID duplicates never inflate totals!
+        const freshMap = new Map();
+        snapshot.docs.forEach((docSnap) => {
+          const docId = docSnap.id;
+          const data = docSnap.data();
+          let id = data.id !== undefined ? data.id : docId;
+          if (data.id === undefined && !isNaN(Number(docId)) && docId.trim() !== '') {
+            id = Number(docId);
+          }
+          const item = { ...data, id };
+          if (this.name === 'settings' && data.key) {
+            item.key = data.key;
+          }
+          freshMap.set(docId, item);
         });
-      });
+
+        // Re-apply any genuinely pending offline queue ops so offline edits are never lost
+        try {
+          if (typeof OfflineQueueManager !== 'undefined' && typeof OfflineQueueManager.getPendingForCollection === 'function') {
+            const pendingOps = OfflineQueueManager.getPendingForCollection(this.name);
+            pendingOps.forEach((op) => {
+              if (!op || !op.docId) return;
+              if (op.type === 'delete') {
+                freshMap.delete(op.docId);
+              } else if (op.data) {
+                const prev = freshMap.get(op.docId) || {};
+                const merged = (op.type === 'update' || op.type === 'put') ? { ...prev, ...op.data } : { ...op.data };
+                if (merged.id === undefined && !isNaN(Number(op.docId)) && String(op.docId).trim() !== '') {
+                  merged.id = Number(op.docId);
+                } else if (merged.id === undefined) {
+                  merged.id = op.docId;
+                }
+                freshMap.set(op.docId, merged);
+              }
+            });
+          }
+        } catch (e) {}
+
+        this.docsMap = freshMap;
+        this.listeners.forEach(fn => {
+          try { fn(null, 'reset'); } catch (e) {}
+        });
+      } else {
+        snapshot.docChanges().forEach((change) => {
+          const docId = change.doc.id;
+          const data = change.doc.data();
+          let id = data.id !== undefined ? data.id : docId;
+          if (data.id === undefined && !isNaN(Number(docId)) && docId.trim() !== '') {
+            id = Number(docId);
+          }
+          const item = { ...data, id };
+          if (this.name === 'settings' && data.key) {
+            item.key = data.key;
+          }
+
+          if (change.type === 'removed') {
+            this.docsMap.delete(docId);
+          } else {
+            this.docsMap.set(docId, item);
+          }
+
+          this.listeners.forEach(fn => {
+            try { fn(item, change.type); } catch (e) {}
+          });
+        });
+      }
 
       this._saveLocalCache();
 
@@ -586,9 +638,10 @@ class FirestoreCollection {
         isFirstSnapshot = false;
         this.isReady = true;
         if (this._readyResolve) { this._readyResolve(); this._readyResolve = null; }
-      } else {
-        triggerRealtimeUIUpdate(this.name);
       }
+      // ALWAYS trigger UI refresh when snapshot arrives (even the first one!) so slow mobile
+      // connections never stay stuck displaying stale localStorage totals after ensureReady() times out.
+      triggerRealtimeUIUpdate(this.name);
     }, (error) => {
       console.warn(`[Firestore Realtime] Snapshot error on "${this.name}":`, error);
       if (isFirstSnapshot) {
@@ -1074,12 +1127,16 @@ class FirestoreDB {
       for (const name of COLLECTION_NAMES) {
         if (this[name] && typeof this[name].setupRealtimeListener === 'function') {
           try {
+            this[name].isReady = false;
+            this[name]._readyPromise = new Promise(resolve => { this[name]._readyResolve = resolve; });
             this[name].setupRealtimeListener(this.firestoreDb, this.sdk);
           } catch (e) {}
         }
       }
     }
-    OfflineQueueManager.syncIfOnline(this);
+    if (typeof OfflineQueueManager !== 'undefined' && typeof OfflineQueueManager.forceSync === 'function') {
+      OfflineQueueManager.forceSync(this);
+    }
   }
 }
 

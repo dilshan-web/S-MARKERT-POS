@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v4.1.2-full-history-mobile-sms';
+﻿const CACHE_NAME = 'lankapos-v4.1.3-firestore-sync-fix';
 
 // Core essential static assets
 const CORE_ASSETS = [
