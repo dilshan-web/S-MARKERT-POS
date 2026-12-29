@@ -129,6 +129,9 @@ const App = {
     // 0. Initialize Theme Manager
     try {
       ThemeManager.init();
+      if (localStorage.getItem('lankapos_mobile_mode') === '1') {
+        document.body.classList.add('force-mobile-mode');
+      }
     } catch (e) {
       console.warn('[App] ThemeManager init warning:', e);
     }
@@ -213,8 +216,14 @@ const App = {
     // 9. If user is logged in, ensure UI and default tab are rendered
     if (AuthManager.isLoggedIn()) {
       AuthManager.updateUI();
-      const initialTab = this.currentTab || 'pos';
-      this.switchTab(initialTab);
+      if (AuthManager.currentUser && AuthManager.currentUser.role === 'collector') {
+        this.openCollectionApp('credit');
+      } else if (window.location.hash === '#collection') {
+        this.openCollectionApp('credit');
+      } else {
+        const initialTab = this.currentTab || 'pos';
+        this.switchTab(initialTab);
+      }
     }
 
     console.log('[App] LankaPOS successfully initialized.');
@@ -298,6 +307,46 @@ const App = {
   closeMobileMoreDrawer() {
     const drawer = document.getElementById('mobileMoreMenuDrawer');
     if (drawer) drawer.classList.add('hidden');
+  },
+
+  openCollectionApp(subTab = 'credit') {
+    const appShell = document.getElementById('appShell');
+    const ctrlShell = document.getElementById('controllerShell');
+    const colShell = document.getElementById('collectionShell');
+    if (appShell) { appShell.classList.add('hidden'); appShell.style.display = 'none'; }
+    if (ctrlShell) { ctrlShell.classList.add('hidden'); ctrlShell.style.display = 'none'; }
+    if (colShell) { colShell.classList.remove('hidden'); colShell.style.display = 'flex'; }
+    if (window.CollectionApp) {
+      CollectionApp.activeTab = subTab === 'farmer' ? 'farmer' : 'credit';
+      CollectionApp.init().catch(() => {});
+    }
+  },
+
+  toggleMobileMode() {
+    const enabled = document.body.classList.toggle('force-mobile-mode');
+    try { localStorage.setItem('lankapos_mobile_mode', enabled ? '1' : '0'); } catch (e) {}
+    const btn = document.getElementById('headerMobileModeBtn');
+    if (btn) {
+      btn.title = enabled ? 'Switch to Desktop Mode' : 'Switch to Mobile Phone Mode';
+      btn.className = enabled
+        ? 'px-2 sm:px-2.5 py-1 bg-emerald-600 text-white border border-emerald-400 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm cursor-pointer'
+        : 'px-2 sm:px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm cursor-pointer';
+    }
+    if (window.POSManager && typeof POSManager.handleWindowResize === 'function') {
+      POSManager.handleWindowResize();
+    }
+  },
+
+  closeCollectionApp() {
+    const colShell = document.getElementById('collectionShell');
+    const appShell = document.getElementById('appShell');
+    if (colShell) { colShell.classList.add('hidden'); colShell.style.display = 'none'; }
+    if (appShell) { appShell.classList.remove('hidden'); appShell.style.display = 'flex'; }
+    if (window.location.hash === '#collection') {
+      try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+    }
+    const landingTab = AuthManager.hasPermission('dashboard') ? 'dashboard' : 'pos';
+    this.switchTab(landingTab);
   },
 
   openNotificationsModal() {
@@ -527,8 +576,12 @@ const App = {
       }
     } else {
       if (pInput) pInput.value = '';
-      const landingTab = AuthManager.hasPermission('dashboard') ? 'dashboard' : 'pos';
-      App.switchTab(landingTab);
+      if (res.user && res.user.role === 'collector') {
+        App.openCollectionApp('credit');
+      } else {
+        const landingTab = AuthManager.hasPermission('dashboard') ? 'dashboard' : 'pos';
+        App.switchTab(landingTab);
+      }
     }
     return false;
   },
@@ -701,27 +754,6 @@ window.togglePasswordVisibility = function() {
   const input = document.getElementById('loginPasswordInput');
   if (input) {
     input.type = input.type === 'password' ? 'text' : 'password';
-  }
-};
-
-window.quickFillLogin = async function(u, p) {
-  const uInput = document.getElementById('loginUsernameInput');
-  const pInput = document.getElementById('loginPasswordInput');
-  const loginError = document.getElementById('loginErrorMessage');
-  if (uInput) uInput.value = u;
-  if (pInput) pInput.value = p;
-  if (loginError) loginError.classList.add('hidden');
-
-  const res = await AuthManager.loginWithCredentials(u, p);
-  if (!res.success) {
-    if (loginError) {
-      loginError.textContent = res.message;
-      loginError.classList.remove('hidden');
-    }
-  } else {
-    if (pInput) pInput.value = '';
-    const landingTab = AuthManager.hasPermission('dashboard') ? 'dashboard' : 'pos';
-    App.switchTab(landingTab);
   }
 };
 

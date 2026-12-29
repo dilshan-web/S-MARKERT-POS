@@ -262,12 +262,15 @@ const triggerRealtimeUIUpdate = (function() {
           if (window.InventoryManager) InventoryManager.populateCategoryDropdown().catch(() => {});
         }
 
-        if (updates.has('customers') || updates.has('creditPayments')) {
+        if (updates.has('customers') || updates.has('creditPayments') || updates.has('manualCredits')) {
           if (window.CustomerManager) {
             CustomerManager.renderCustomerTable().catch(() => {});
             if (typeof CustomerManager.renderCreditTab === 'function') {
               CustomerManager.renderCreditTab().catch(() => {});
             }
+          }
+          if (window.CollectionApp && CollectionApp._isInitialized) {
+            CollectionApp.refreshActiveView().catch(() => {});
           }
         }
 
@@ -280,6 +283,9 @@ const triggerRealtimeUIUpdate = (function() {
         if (updates.has('farmers') || updates.has('farmerIntakes') || updates.has('farmerPayments')) {
           if (window.FarmerManager) {
             FarmerManager.renderAll().catch(() => {});
+          }
+          if (window.CollectionApp && CollectionApp._isInitialized) {
+            CollectionApp.refreshActiveView().catch(() => {});
           }
         }
 
@@ -829,7 +835,33 @@ class FirestoreCollection {
   }
 
   async clear() {
+    await this.ensureReady();
+    const existingKeys = Array.from(this.docsMap.keys());
     this.docsMap.clear();
+    try {
+      localStorage.removeItem('pos_cache_' + this.name);
+    } catch (e) {}
+
+    if (existingKeys.length === 0) return;
+
+    if (this.dbInstance && this.dbInstance.sdk && this.dbInstance.firestoreDb && navigator.onLine) {
+      const deletePromises = existingKeys.map(docId => {
+        try {
+          const docRef = this.dbInstance.sdk.doc(this.dbInstance.firestoreDb, this.name, docId);
+          return this.dbInstance.sdk.deleteDoc(docRef).catch(() => {
+            OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+          });
+        } catch (e) {
+          OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+          return Promise.resolve();
+        }
+      });
+      await Promise.allSettled(deletePromises);
+    } else {
+      existingKeys.forEach(docId => {
+        OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+      });
+    }
   }
 
   async bulkAdd(items) {
@@ -1120,6 +1152,10 @@ async function generateGRNNo() {
  */
 async function seedDatabaseIfEmpty() {
   console.log('[Firestore DB] Checking and synchronizing database records...');
+  let skipDemoSeed = false;
+  try {
+    skipDemoSeed = localStorage.getItem('lankapos_skip_demo_seed') === 'true';
+  } catch (e) {}
 
   // Default permissions map template
   const defaultAdminPerms = {
@@ -1192,12 +1228,37 @@ async function seedDatabaseIfEmpty() {
   };
 
   // 1. Ensure Default Users exist and have valid passwords & permissions
+  const defaultCollectorPerms = {
+    dashboard: false,
+    pos: false,
+    inventory: false,
+    grn: false,
+    customers: true,
+    credit: true,
+    schoolcredit: false,
+    suppliers: false,
+    farmers: true,
+    collection: true,
+    expenses: false,
+    shifts: false,
+    reports: false,
+    settings: false,
+    users: false,
+    allowCreditEdit: false,
+    allowCreditDelete: false,
+    allowPriceEdit: false,
+    allowDiscount: false,
+    allowReturns: false,
+    allowDelete: false,
+    allowStockAdjustment: false
+  };
   const existingUsers = await db.users.toArray();
   const defaultUsers = [
     { id: 1, username: 'admin', password: 'admin123', fullName: 'Super Admin (ප්‍රධාන පරිපාලක)', role: 'admin', pin: '9999', active: 1, permissions: defaultAdminPerms },
     { id: 2, username: 'manager', password: 'manager123', fullName: 'Nuwan Perera (කළමනාකරු)', role: 'manager', pin: '4321', active: 1, permissions: defaultManagerPerms },
     { id: 3, username: 'cashier1', password: 'cashier123', fullName: 'Kasun Silva (කැෂියර් 1)', role: 'cashier', pin: '1234', active: 1, permissions: defaultCashierPerms },
-    { id: 4, username: 'cashier2', password: 'cashier123', fullName: 'Dilini Fernando (කැෂියර් 2)', role: 'cashier', pin: '5678', active: 1, permissions: defaultCashierPerms }
+    { id: 4, username: 'cashier2', password: 'cashier123', fullName: 'Dilini Fernando (කැෂියර් 2)', role: 'cashier', pin: '5678', active: 1, permissions: defaultCashierPerms },
+    { id: 5, username: 'collection', password: 'collection123', fullName: 'Collection Officer (ණය එකතු කිරීම)', role: 'collector', pin: '7777', active: 1, permissions: defaultCollectorPerms }
   ];
 
   if (existingUsers.length === 0) {
@@ -1207,7 +1268,10 @@ async function seedDatabaseIfEmpty() {
       const match = existingUsers.find(u => (u.username || '').toLowerCase() === defU.username.toLowerCase());
       if (match) {
         const updateData = {};
-        if (!match.password || match.password !== defU.password) updateData.password = defU.password;
+        // Preserve admin-customized password for the collection account
+        if (defU.role !== 'collector' && (!match.password || match.password !== defU.password)) {
+          updateData.password = defU.password;
+        }
         
         const mergedPerms = Object.assign({}, defU.permissions, match.permissions || {});
         if (!match.permissions || JSON.stringify(match.permissions) !== JSON.stringify(mergedPerms)) {
@@ -1277,7 +1341,11 @@ async function seedDatabaseIfEmpty() {
     await db.categories.bulkAdd(categoryData);
   }
 
-  // 4. Seed Suppliers if empty
+  // 4. Seed Suppliers if empty (skip when user performed a clean system reset)
+  if (skipDemoSeed) {
+    console.log('[Firestore DB] Clean state active (skipping demo sample seed).');
+    return;
+  }
   const suppCount = await db.suppliers.count();
   if (suppCount === 0) {
     await db.suppliers.bulkAdd([

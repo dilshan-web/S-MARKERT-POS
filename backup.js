@@ -342,43 +342,47 @@ const BackupManager = {
 
   // Confirm and Execute Safe Reset with Automatic Download Backup
   async confirmAndExecuteReset() {
-    const selectedOption = document.querySelector('input[name="resetOptionChoice"]:checked')?.value || 'full';
+    const selectedOption = document.querySelector('input[name="resetOptionChoice"]:checked')?.value || 'full_clean';
+    const shouldAutoBackup = document.getElementById('resetAutoBackupCheck')?.checked !== false;
 
     const confirmMessages = {
-      full: 'ඔබට සම්පූර්ණ පද්ධතියම (Products, Sales, Customers, Farmers, Reports) Reset කර ආරම්භක තත්වයට පත්කිරීමට අවශ්‍ය බව තහවුරු කරන්න ද?',
-      transactions_only: 'ඔබට Sales, Invoices, Shifts සහ Reports පමණක් Reset කිරීමට (Products & Customers ඉතිරිව) අවශ්‍ය බව තහවුරු කරන්න ද?',
-      selective: 'ඔබ තෝරාගත් දත්ත (Products, Customers, Credit Balances, Farmers) Delete කිරීමට අවශ්‍ය බව තහවුරු කරන්න ද?'
+      full_clean: '⚠️ අවවාදයයි!\n\nමුළු පද්ධතියේම සියලුම දත්ත (Products, Sales, Expenses, Cash-Flow, Customers, Farmers, Suppliers, Credits) සම්පූර්ණයෙන්ම මකා 0 සිට අලුතින්ම Reset කරන්නද?',
+      full: 'ඔබට සම්පූර්ණ පද්ධතියම මුල් ආදර්ශ භාණ්ඩ (Demo Catalogue) සමඟ Reset කර Restart කිරීමට අවශ්‍ය බව තහවුරු කරන්නද?',
+      transactions_only: 'ඔබට Sales, Invoices, Expenses, Shifts සහ Reports පමණක් Reset කිරීමට (Products & Customers ඉතිරිව) අවශ්‍ය බව තහවුරු කරන්නද?',
+      selective: 'ඔබ තෝරාගත් දත්ත Delete කිරීමට අවශ්‍ය බව තහවුරු කරන්නද?'
     };
 
-    if (!confirm(confirmMessages[selectedOption] || confirmMessages.full)) {
+    if (!confirm(confirmMessages[selectedOption] || confirmMessages.full_clean)) {
       return;
     }
 
+    const timeStampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
     try {
-      // 1. Automatic Backup Step (Creates file & triggers immediate download)
-      const backupData = await this.generateFullBackupData();
-      const jsonStr = JSON.stringify(backupData, null, 2);
-      
-      // Save emergency copy in localStorage
-      try {
-        localStorage.setItem('lankapos_emergency_backup_before_reset', jsonStr);
-      } catch (e) {
-        console.warn('localStorage quota exceeded for emergency backup string');
+      // 1. Optional Automatic Backup Step (Creates file & triggers immediate download)
+      if (shouldAutoBackup) {
+        const backupData = await this.generateFullBackupData();
+        const jsonStr = JSON.stringify(backupData, null, 2);
+
+        try {
+          localStorage.setItem('lankapos_emergency_backup_before_reset', jsonStr);
+        } catch (e) {
+          console.warn('localStorage quota exceeded for emergency backup string');
+        }
+
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
       }
 
-      // Trigger automatic file download
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const link = document.createElement('a');
-      const timeStampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      link.href = URL.createObjectURL(blob);
-      link.download = `LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
       // 2. Perform Clean Reset based on selected mode
-      if (selectedOption === 'full') {
-        // Clear ALL tables including farmers
+      if (selectedOption === 'full_clean' || selectedOption === 'full') {
+        const isCleanZero = selectedOption === 'full_clean';
+
         const allTables = [
           db.users, db.categories, db.products, db.customers,
           db.suppliers, db.farmers, db.farmerIntakes, db.farmerPayments,
@@ -390,31 +394,34 @@ const BackupManager = {
         if (db.manualCredits) allTables.push(db.manualCredits);
         if (db.farmerReturns) allTables.push(db.farmerReturns);
 
-        await db.transaction('rw', allTables.filter(t => t), async () => {
-          await db.users.clear();
-          await db.categories.clear();
-          await db.products.clear();
-          await db.customers.clear();
-          await db.suppliers.clear();
-          if (db.farmers) await db.farmers.clear();
-          if (db.farmerIntakes) await db.farmerIntakes.clear();
-          if (db.farmerPayments) await db.farmerPayments.clear();
-          if (db.farmerReturns) await db.farmerReturns.clear();
-          if (db.creditPayments) await db.creditPayments.clear();
-          if (db.manualCredits) await db.manualCredits.clear();
-          await db.sales.clear();
-          await db.saleItems.clear();
-          await db.returns.clear();
-          await db.vouchers.clear();
-          await db.holdBills.clear();
-          await db.purchases.clear();
-          await db.stockAdjustments.clear();
-          await db.expenses.clear();
-          await db.shifts.clear();
-          await db.settings.clear();
+        for (const tbl of allTables) {
+          if (tbl && typeof tbl.clear === 'function') {
+            await tbl.clear();
+          }
+        }
+
+        // Clear app caches & state in localStorage
+        const keysToClear = [
+          'pos_offline_queue_v1',
+          'pos_custom_expense_categories',
+          'pos_store_logo_backup',
+          'lankapos_show_mrp',
+          'lankapos_last_sync',
+          'pos_saved_passwords'
+        ];
+        keysToClear.forEach(k => {
+          try { localStorage.removeItem(k); } catch (e) {}
         });
 
-        // Re-seed clean starting catalog and zero-transaction state
+        try {
+          if (isCleanZero) {
+            localStorage.setItem('lankapos_skip_demo_seed', 'true');
+          } else {
+            localStorage.removeItem('lankapos_skip_demo_seed');
+          }
+        } catch (e) {}
+
+        // Re-seed users, settings, categories (and demo items only if Factory Demo Reset)
         await seedDatabaseIfEmpty();
 
       } else if (selectedOption === 'selective') {
@@ -481,8 +488,13 @@ const BackupManager = {
           }
         });
 
+        if (clearProducts || clearCustomers || clearFarmers || clearSales || clearExpenses) {
+          try { localStorage.setItem('lankapos_skip_demo_seed', 'true'); } catch (e) {}
+        }
+
       } else {
         // Transactions Only Reset: Clears sales, saleItems, returns, expenses, shifts, holdBills, adjustments, creditPayments
+        try { localStorage.setItem('lankapos_skip_demo_seed', 'true'); } catch (e) {}
         const txnTables = [
           db.sales, db.saleItems, db.returns, db.vouchers, db.holdBills,
           db.purchases, db.stockAdjustments, db.expenses, db.shifts
@@ -512,7 +524,10 @@ const BackupManager = {
       }
 
       SoundManager.playSuccessChime();
-      alert(`✅ පද්ධතිය සාර්ථකව Reset කරන ලදී!\n\nපැරණි සියලුම දත්ත අඩංගු Backup ගොනුව (LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json) ඔබගේ Downloads ෆෝල්ඩරයට Download විය.\n\nපද්ධතිය දැන් නැවත Reload වේ...`);
+      const backupMsg = shouldAutoBackup
+        ? `\n\nපැරණි දත්ත Backup ගොනුව (LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json) Download විය.`
+        : '';
+      alert(`✅ පද්ධතිය සාර්ථකව Reset කරන ලදී!${backupMsg}\n\nපද්ධතිය දැන් නැවත Reload වේ...`);
 
       window.location.reload();
     } catch (err) {

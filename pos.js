@@ -43,8 +43,9 @@ const POSManager = {
     const prodPane = document.getElementById('posRightProductsPane');
     const floatingBar = document.getElementById('posMobileFloatingCheckout');
     const segmentToggle = document.getElementById('posMobileSegmentToggle');
+    const isMobile = window.innerWidth < 768 || document.body.classList.contains('force-mobile-mode');
 
-    if (window.innerWidth >= 768) {
+    if (!isMobile) {
       // Full PC / Laptop Desktop Supermarket POS Mode (Dual Pane side-by-side)
       if (cartPane) cartPane.classList.remove('hidden');
       if (prodPane) prodPane.classList.remove('hidden');
@@ -67,7 +68,8 @@ const POSManager = {
     document.body.classList.remove('mobile-pos-cart-active', 'mobile-pos-products-active');
     document.body.classList.add(seg === 'cart' ? 'mobile-pos-cart-active' : 'mobile-pos-products-active');
 
-    if (window.innerWidth < 768) {
+    const isMobile = window.innerWidth < 768 || document.body.classList.contains('force-mobile-mode');
+    if (isMobile) {
       // Mobile Phone Only
       if (seg === 'cart') {
         if (cartPane) cartPane.classList.remove('hidden');
@@ -111,8 +113,9 @@ const POSManager = {
     }
 
     if (floatingBar) {
-      // Only show floating checkout on Mobile Phones (< 768px)
-      if (totals.itemCount > 0 && this.mobileActiveSegment === 'products' && window.innerWidth < 768) {
+      // Only show floating checkout on Mobile Phones (< 768px) or explicit Mobile Mode
+      const isMobile = window.innerWidth < 768 || document.body.classList.contains('force-mobile-mode');
+      if (totals.itemCount > 0 && this.mobileActiveSegment === 'products' && isMobile) {
         if (floatingItemCount) floatingItemCount.textContent = `${totals.itemCount} ${totals.itemCount === 1 ? 'item' : 'items'}`;
         if (floatingTotal) floatingTotal.textContent = formatLKR(totals.grandTotal);
         floatingBar.classList.remove('hidden');

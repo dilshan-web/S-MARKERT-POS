@@ -24,6 +24,7 @@ $jsFiles = @(
     'customers.js',
     'suppliers.js',
     'farmers.js',
+    'collection.js',
     'schoolcredit.js',
     'expenses.js',
     'shifts.js',

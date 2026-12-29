@@ -349,18 +349,63 @@ input[type=number] {
   display: none;
 }
 
+/* Explicit Mobile Mode toggle (works on phones in desktop-site/landscape or small tablets) */
+body.force-mobile-mode aside {
+  display: none !important;
+}
+body.force-mobile-mode .mobile-bottom-nav {
+  display: flex !important;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(15, 23, 42, 0.96);
+  backdrop-filter: blur(12px);
+  z-index: 45;
+}
+body.force-mobile-mode #appShell main {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+}
+body.force-mobile-mode #posMobileSegmentToggle {
+  display: flex !important;
+}
+body.force-mobile-mode.mobile-pos-cart-active #posRightProductsPane {
+  display: none !important;
+}
+body.force-mobile-mode.mobile-pos-cart-active #posLeftCartPane {
+  display: flex !important;
+  width: 100% !important;
+}
+body.force-mobile-mode.mobile-pos-products-active #posLeftCartPane {
+  display: none !important;
+}
+body.force-mobile-mode.mobile-pos-products-active #posRightProductsPane {
+  display: flex !important;
+  width: 100% !important;
+}
+body.force-mobile-mode .mobile-floating-checkout {
+  display: flex !important;
+  position: fixed;
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  left: 10px;
+  right: 10px;
+  z-index: 40;
+}
+
 /* PC, Laptops & POS Terminals (>= 768px) - Full Desktop Supermarket UI */
 @media screen and (min-width: 768px) {
-  /* Completely hide all mobile controls on PC */
-  .mobile-bottom-nav,
-  .mobile-floating-checkout,
-  #posMobileSegmentToggle,
+  /* Completely hide all mobile controls on PC (unless user explicitly turns on Mobile Mode) */
+  body:not(.force-mobile-mode) .mobile-bottom-nav,
+  body:not(.force-mobile-mode) .mobile-floating-checkout,
+  body:not(.force-mobile-mode) #posMobileSegmentToggle,
   #mobileMoreMenuDrawer {
     display: none !important;
   }
   
-  /* Always show full desktop sidebar navigation on PC */
-  aside {
+  /* Always show full desktop sidebar navigation on PC (unless Mobile Mode is toggled ON) */
+  body:not(.force-mobile-mode) aside {
     display: flex !important;
     width: 14rem !important;
     min-width: 14rem !important;
@@ -383,9 +428,9 @@ input[type=number] {
     display: block !important;
   }
 
-  /* Always show dual-pane POS terminal (Cart on Left, Products on Right) */
-  #posLeftCartPane,
-  #posRightProductsPane {
+  /* Always show dual-pane POS terminal on PC (unless Mobile Mode is toggled ON) */
+  body:not(.force-mobile-mode) #posLeftCartPane,
+  body:not(.force-mobile-mode) #posRightProductsPane {
     display: flex !important;
   }
 }

@@ -1010,10 +1010,24 @@ const SMSManager = {
     return true;
   },
 
+  // Detect if currently running on a mobile phone/tablet so SMS can open directly on-device
+  isMobileDevice() {
+    try {
+      const ua = (navigator.userAgent || navigator.vendor || '').toLowerCase();
+      if (/android|iphone|ipod|ipad|mobile|blackberry|iemobile|opera mini/.test(ua)) return true;
+      if (typeof window !== 'undefined' && window.innerWidth < 768 && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  },
+
   // =========================================================
   // UNIFIED DISPATCHER
+  // Laptop/PC: uses configured Token Gateway (Traccar) / Bridge / WebSerial untouched.
+  // Mobile Phone: uses native direct SMS app (sms:) unless forceGateway is explicitly set.
   // =========================================================
-  async dispatchSms(phone, message, { interactive = true, title = 'Send SMS', customerName = '' } = {}) {
+  async dispatchSms(phone, message, { interactive = true, title = 'Send SMS', customerName = '', forceDirect = false, forceGateway = false } = {}) {
     const cfg = await this.getConfig();
     const normalized = this.normalizePhone(phone);
     if (!normalized) {
@@ -1023,7 +1037,8 @@ const SMSManager = {
       return false;
     }
 
-    if (cfg.sendMode === 'phonelink') {
+    // Direct native SMS: explicit forceDirect, phonelink setting, OR mobile phone (when not forcing gateway)
+    if (forceDirect || cfg.sendMode === 'phonelink' || (this.isMobileDevice() && !forceGateway)) {
       return this.launchSmsUri(normalized, message);
     }
 
@@ -1241,6 +1256,29 @@ const SMSManager = {
     if (msgInput) msgInput.value = buildMessage(lang === 'si' ? 'si' : 'en');
 
     this.updateCharCount();
+
+    // Update mode indicator & button labels inside SMS modal (Phone Direct vs Laptop Token Gateway)
+    const isMob = this.isMobileDevice();
+    const badgeEl = document.getElementById('smsModalModeBadge');
+    const primaryLabel = document.getElementById('smsModalPrimarySendLabel');
+    const gatewayBtn = document.getElementById('smsModalGatewayFallbackBtn');
+    if (badgeEl) {
+      if (isMob) {
+        badgeEl.textContent = '📱 Phone Direct SMS (SIM)';
+        badgeEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/70';
+      } else {
+        badgeEl.textContent = '💻 Laptop Token / Gateway SMS';
+        badgeEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/70';
+      }
+    }
+    if (primaryLabel) {
+      primaryLabel.textContent = isMob ? 'Send Direct SMS (Phone)' : 'Send SMS (Traccar / Gateway)';
+    }
+    if (gatewayBtn) {
+      if (isMob) gatewayBtn.classList.remove('hidden');
+      else gatewayBtn.classList.add('hidden');
+    }
+
     modal.classList.remove('hidden');
 
     if (!phone && phoneInput) {
@@ -1266,7 +1304,7 @@ const SMSManager = {
     }
   },
 
-  async sendFromModal() {
+  async sendFromModal(options = {}) {
     if (this._sendingFromModal) return;
     const phone = document.getElementById('smsModalPhoneInput')?.value.trim() || '';
     const message = document.getElementById('smsModalMessageInput')?.value || '';
@@ -1297,7 +1335,9 @@ const SMSManager = {
       const ok = await this.dispatchSms(phone, message, {
         interactive: true,
         title: document.getElementById('smsModalTitle')?.textContent || 'Send SMS',
-        customerName: this._modalState?.customerName || 'Customer'
+        customerName: this._modalState?.customerName || 'Customer',
+        forceDirect: !!options.forceDirect,
+        forceGateway: !!options.forceGateway
       });
       if (ok) {
         document.getElementById('smsSendModal')?.classList.add('hidden');

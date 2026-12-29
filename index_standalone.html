@@ -1215,13 +1215,6 @@ html.light ::-webkit-scrollbar-thumb:hover {
       }
       return false;
     };
-    window.quickFillLogin = function(u, p) {
-      var uInput = document.getElementById('loginUsernameInput');
-      var pInput = document.getElementById('loginPasswordInput');
-      if (uInput) uInput.value = u;
-      if (pInput) pInput.value = p;
-      if (window.handleLoginFormSubmit) window.handleLoginFormSubmit();
-    };
   </script>
 
   <!-- =========================================================================
@@ -1234,16 +1227,14 @@ html.light ::-webkit-scrollbar-thumb:hover {
       <span id="themeToggleTextLogin">Light Mode</span>
     </button>
 
-    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/80 flex flex-col items-center animate-fade-in my-auto">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/80 flex flex-col items-center animate-fade-in my-auto">
       
       <!-- Brand Logo Container -->
-      <div id="loginLogoContainer" class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-600/30 mb-3 overflow-hidden p-1">
-        <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+      <div id="loginLogoContainer" class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-600/30 mb-3 overflow-hidden p-1">
+        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
       </div>
       
-      <h1 data-i18n="loginSupermarket" class="text-xl font-black tracking-tight text-white uppercase text-center">LANKA MEGA SUPERMARKET</h1>
-      <p data-i18n="loginTagline" class="text-xs text-sky-400 font-semibold mb-1">Supermarket POS & Inventory System</p>
-      <p data-i18n="loginSubtitle" class="text-xs text-slate-400 mb-5">Login with Username & Password</p>
+      <h1 data-i18n="loginWelcome" class="text-2xl font-black tracking-tight text-white text-center mb-5">Welcome</h1>
 
       <!-- Error Message -->
       <div id="loginErrorMessage" class="w-full p-3 bg-rose-950/80 border border-rose-800 text-rose-200 text-xs rounded-xl font-medium mb-4 text-center hidden"></div>
@@ -1566,6 +1557,12 @@ html.light ::-webkit-scrollbar-thumb:hover {
           <button onclick="App.switchTab('settings')" data-tab="settings" data-permission="settings" class="nav-tab-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-slate-400 hover:bg-slate-800 cursor-pointer">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             <span class="hidden md:inline" data-i18n="settings">Settings & Backup</span>
+          </button>
+
+          <!-- Full System Reset Button -->
+          <button id="sidebarFullResetBtn" type="button" onclick="BackupManager.openResetSystemModal()" data-permission="settings" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 border border-transparent hover:border-rose-800/70 cursor-pointer" title="සම්පූර්ණ පද්ධතියම Reset කරන්න (Full System Reset)">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span class="hidden md:inline">සියල්ල Reset (System)</span>
           </button>
         </nav>
 
@@ -5079,26 +5076,44 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
 
       <!-- Auto Backup Notice Box -->
-      <div class="my-4 p-3.5 bg-emerald-950/40 border border-emerald-700/60 rounded-2xl flex items-start gap-3">
-        <span class="text-xl shrink-0">🛡️</span>
-        <div>
-          <div class="font-bold mb-0.5 text-emerald-300">100% ආරක්ෂිතයි (Automatic Safety Backup):</div>
-          <div class="text-emerald-200/90 text-xs">Reset කිරීමට පෙර දැනට ඇති සියලුම Products, Sales Invoices, Reports, Customers සහ Settings සම්පූර්ණ JSON Backup එකක් ලෙස ඔබගේ පරිගණකයට (Downloads ෆෝල්ඩරයට) Auto-Download කරනු ලැබේ.</div>
+      <div class="my-4 p-3.5 bg-emerald-950/40 border border-emerald-700/60 rounded-2xl space-y-2">
+        <div class="flex items-start gap-3">
+          <span class="text-xl shrink-0">🛡️</span>
+          <div>
+            <div class="font-bold mb-0.5 text-emerald-300">ආරක්ෂිත Backup පිටපත (Safety Backup):</div>
+            <div class="text-emerald-200/90 text-xs">Reset කිරීමට පෙර දැනට ඇති සියලුම Products, Sales Invoices, Reports, Customers සහ Settings JSON Backup එකක් ලෙස Download කළ හැක.</div>
+          </div>
         </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-emerald-200 cursor-pointer pt-1 border-t border-emerald-800/50 select-none">
+          <input type="checkbox" id="resetAutoBackupCheck" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
+          <span>Reset කිරීමට පෙර Auto-Backup JSON ගොනුව Download කරන්න</span>
+        </label>
       </div>
 
       <div class="space-y-3 mb-5 text-xs text-slate-300">
         <div class="font-bold text-slate-200">කරුණාකර ඔබට අවශ්‍ය Reset ක්‍රමය තෝරන්න:</div>
 
-        <!-- Option A: Full Clean Supermarket Reset -->
-        <label class="p-3.5 bg-slate-950 border border-slate-800 hover:border-rose-600 rounded-2xl flex items-start gap-3 cursor-pointer transition">
-          <input type="radio" name="resetOptionChoice" value="full" checked class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
+        <!-- Option 0: Full Clean Zero Reset (Blank Fresh Start) -->
+        <label class="p-3.5 bg-slate-950 border-2 border-rose-700/70 hover:border-rose-500 rounded-2xl flex items-start gap-3 cursor-pointer transition">
+          <input type="radio" name="resetOptionChoice" value="full_clean" checked class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
           <div class="flex-1">
-            <div class="font-bold text-sm text-slate-100 flex items-center justify-between">
-              <span>🔄 Full Supermarket Reset (සම්පූර්ණ පද්ධතියම Restart)</span>
-              <span class="text-[10px] px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-bold uppercase">All Clean</span>
+            <div class="font-bold text-sm text-rose-300 flex items-center justify-between gap-2">
+              <span>🧹 Full Clean System Reset (සියල්ල මකා 0 සිට පටන් ගන්න)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-bold uppercase shrink-0">Zero / Fresh</span>
             </div>
-            <p class="text-[11px] text-slate-400 mt-1">Products, Customers, Farmers, Sales, Reports, Settings - සියල්ල Delete වේ. Default Supermarket Catalogue එක සමඟ නැවත Restart වේ.</p>
+            <p class="text-[11px] text-slate-400 mt-1">Products, Sales, Expenses, Cash-Flow, Customers, Farmers, Suppliers, Credits, Settings - සියල්ලම සම්පූර්ණයෙන් මැකී 0 සිට අලුතින්ම පටන් ගනී (Login ගිණුම් පමණක් ඉතිරි වේ).</p>
+          </div>
+        </label>
+
+        <!-- Option A: Factory Demo Reset -->
+        <label class="p-3.5 bg-slate-950 border border-slate-800 hover:border-rose-600 rounded-2xl flex items-start gap-3 cursor-pointer transition">
+          <input type="radio" name="resetOptionChoice" value="full" class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
+          <div class="flex-1">
+            <div class="font-bold text-sm text-slate-100 flex items-center justify-between gap-2">
+              <span>🔄 Factory Demo Reset (මුල් ආදර්ශ භාණ්ඩ සමඟ Reset)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-bold uppercase shrink-0">Demo Data</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">සියලු දත්ත මකා Default Demo Catalogue එක සමඟ නැවත Restart වේ.</p>
           </div>
         </label>
 
@@ -5381,6 +5396,10 @@ html.light ::-webkit-scrollbar-thumb:hover {
         <button onclick="App.switchTab('settings')" data-permission="settings" class="p-3 bg-slate-850 hover:bg-slate-800 border border-slate-700/80 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
           <span class="text-xl">⚙️</span>
           <span class="text-[11px] font-bold text-slate-200" data-i18n="settings">Settings</span>
+        </button>
+        <button id="mobileMenuFullResetBtn" type="button" onclick="App.closeMobileMoreDrawer(); BackupManager.openResetSystemModal();" data-permission="settings" class="p-3 bg-rose-950/50 hover:bg-rose-900/70 border border-rose-800/80 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
+          <span class="text-xl">🔄</span>
+          <span class="text-[11px] font-bold text-rose-300">System Reset</span>
         </button>
         <button id="mobileMenuPwaInstallBtn" onclick="PWAInstallManager.promptInstall()" class="p-3 bg-gradient-to-tr from-sky-900/80 to-emerald-900/80 border border-sky-600/50 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
           <span class="text-xl">📱</span>
@@ -7258,7 +7277,33 @@ class FirestoreCollection {
   }
 
   async clear() {
+    await this.ensureReady();
+    const existingKeys = Array.from(this.docsMap.keys());
     this.docsMap.clear();
+    try {
+      localStorage.removeItem('pos_cache_' + this.name);
+    } catch (e) {}
+
+    if (existingKeys.length === 0) return;
+
+    if (this.dbInstance && this.dbInstance.sdk && this.dbInstance.firestoreDb && navigator.onLine) {
+      const deletePromises = existingKeys.map(docId => {
+        try {
+          const docRef = this.dbInstance.sdk.doc(this.dbInstance.firestoreDb, this.name, docId);
+          return this.dbInstance.sdk.deleteDoc(docRef).catch(() => {
+            OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+          });
+        } catch (e) {
+          OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+          return Promise.resolve();
+        }
+      });
+      await Promise.allSettled(deletePromises);
+    } else {
+      existingKeys.forEach(docId => {
+        OfflineQueueManager.enqueue({ collection: this.name, type: 'delete', docId, data: null });
+      });
+    }
   }
 
   async bulkAdd(items) {
@@ -7549,6 +7594,10 @@ async function generateGRNNo() {
  */
 async function seedDatabaseIfEmpty() {
   console.log('[Firestore DB] Checking and synchronizing database records...');
+  let skipDemoSeed = false;
+  try {
+    skipDemoSeed = localStorage.getItem('lankapos_skip_demo_seed') === 'true';
+  } catch (e) {}
 
   // Default permissions map template
   const defaultAdminPerms = {
@@ -7706,7 +7755,11 @@ async function seedDatabaseIfEmpty() {
     await db.categories.bulkAdd(categoryData);
   }
 
-  // 4. Seed Suppliers if empty
+  // 4. Seed Suppliers if empty (skip when user performed a clean system reset)
+  if (skipDemoSeed) {
+    console.log('[Firestore DB] Clean state active (skipping demo sample seed).');
+    return;
+  }
   const suppCount = await db.suppliers.count();
   if (suppCount === 0) {
     await db.suppliers.bulkAdd([
@@ -9809,6 +9862,7 @@ const I18n = {
       // Header & Auth
       appName: 'LANKA MEGA POS',
       appSubname: '100% Offline Supermarket System • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'LANKA MEGA SUPERMARKET',
       loginTagline: 'Supermarket POS & Inventory System',
       loginSubtitle: 'Login with Username & Password',
@@ -10105,6 +10159,7 @@ const I18n = {
       // Header & Auth
       appName: 'ලංකා මෙගා POS',
       appSubname: '100% නොබැඳි සුපිරි වෙළඳසැල් පද්ධතිය • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'ලංකා මෙගා සුපිරි වෙළඳසැල',
       loginTagline: 'සුපිරි වෙළඳසැල් POS සහ තොග පද්ධතිය',
       loginSubtitle: 'පරිශීලක නම සහ මුරපදය මඟින් ඇතුල් වන්න',
@@ -10401,6 +10456,7 @@ const I18n = {
       // Header & Auth
       appName: 'LANKA MEGA POS (ලංකා මෙගා)',
       appSubname: '100% Offline Supermarket System • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'LANKA MEGA SUPERMARKET (ලංකා මෙගා)',
       loginTagline: 'Supermarket POS & Inventory (තොග පද්ධතිය)',
       loginSubtitle: 'Username & Password / පරිශීලක පිවිසුම',
@@ -24374,43 +24430,47 @@ const BackupManager = {
 
   // Confirm and Execute Safe Reset with Automatic Download Backup
   async confirmAndExecuteReset() {
-    const selectedOption = document.querySelector('input[name="resetOptionChoice"]:checked')?.value || 'full';
+    const selectedOption = document.querySelector('input[name="resetOptionChoice"]:checked')?.value || 'full_clean';
+    const shouldAutoBackup = document.getElementById('resetAutoBackupCheck')?.checked !== false;
 
     const confirmMessages = {
-      full: 'ඔබට සම්පූර්ණ පද්ධතියම (Products, Sales, Customers, Farmers, Reports) Reset කර ආරම්භක තත්වයට පත්කිරීමට අවශ්‍ය බව තහවුරු කරන්න ද?',
-      transactions_only: 'ඔබට Sales, Invoices, Shifts සහ Reports පමණක් Reset කිරීමට (Products & Customers ඉතිරිව) අවශ්‍ය බව තහවුරු කරන්න ද?',
-      selective: 'ඔබ තෝරාගත් දත්ත (Products, Customers, Credit Balances, Farmers) Delete කිරීමට අවශ්‍ය බව තහවුරු කරන්න ද?'
+      full_clean: '⚠️ අවවාදයයි!\n\nමුළු පද්ධතියේම සියලුම දත්ත (Products, Sales, Expenses, Cash-Flow, Customers, Farmers, Suppliers, Credits) සම්පූර්ණයෙන්ම මකා 0 සිට අලුතින්ම Reset කරන්නද?',
+      full: 'ඔබට සම්පූර්ණ පද්ධතියම මුල් ආදර්ශ භාණ්ඩ (Demo Catalogue) සමඟ Reset කර Restart කිරීමට අවශ්‍ය බව තහවුරු කරන්නද?',
+      transactions_only: 'ඔබට Sales, Invoices, Expenses, Shifts සහ Reports පමණක් Reset කිරීමට (Products & Customers ඉතිරිව) අවශ්‍ය බව තහවුරු කරන්නද?',
+      selective: 'ඔබ තෝරාගත් දත්ත Delete කිරීමට අවශ්‍ය බව තහවුරු කරන්නද?'
     };
 
-    if (!confirm(confirmMessages[selectedOption] || confirmMessages.full)) {
+    if (!confirm(confirmMessages[selectedOption] || confirmMessages.full_clean)) {
       return;
     }
 
+    const timeStampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
     try {
-      // 1. Automatic Backup Step (Creates file & triggers immediate download)
-      const backupData = await this.generateFullBackupData();
-      const jsonStr = JSON.stringify(backupData, null, 2);
-      
-      // Save emergency copy in localStorage
-      try {
-        localStorage.setItem('lankapos_emergency_backup_before_reset', jsonStr);
-      } catch (e) {
-        console.warn('localStorage quota exceeded for emergency backup string');
+      // 1. Optional Automatic Backup Step (Creates file & triggers immediate download)
+      if (shouldAutoBackup) {
+        const backupData = await this.generateFullBackupData();
+        const jsonStr = JSON.stringify(backupData, null, 2);
+
+        try {
+          localStorage.setItem('lankapos_emergency_backup_before_reset', jsonStr);
+        } catch (e) {
+          console.warn('localStorage quota exceeded for emergency backup string');
+        }
+
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
       }
 
-      // Trigger automatic file download
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const link = document.createElement('a');
-      const timeStampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      link.href = URL.createObjectURL(blob);
-      link.download = `LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
       // 2. Perform Clean Reset based on selected mode
-      if (selectedOption === 'full') {
-        // Clear ALL tables including farmers
+      if (selectedOption === 'full_clean' || selectedOption === 'full') {
+        const isCleanZero = selectedOption === 'full_clean';
+
         const allTables = [
           db.users, db.categories, db.products, db.customers,
           db.suppliers, db.farmers, db.farmerIntakes, db.farmerPayments,
@@ -24422,31 +24482,34 @@ const BackupManager = {
         if (db.manualCredits) allTables.push(db.manualCredits);
         if (db.farmerReturns) allTables.push(db.farmerReturns);
 
-        await db.transaction('rw', allTables.filter(t => t), async () => {
-          await db.users.clear();
-          await db.categories.clear();
-          await db.products.clear();
-          await db.customers.clear();
-          await db.suppliers.clear();
-          if (db.farmers) await db.farmers.clear();
-          if (db.farmerIntakes) await db.farmerIntakes.clear();
-          if (db.farmerPayments) await db.farmerPayments.clear();
-          if (db.farmerReturns) await db.farmerReturns.clear();
-          if (db.creditPayments) await db.creditPayments.clear();
-          if (db.manualCredits) await db.manualCredits.clear();
-          await db.sales.clear();
-          await db.saleItems.clear();
-          await db.returns.clear();
-          await db.vouchers.clear();
-          await db.holdBills.clear();
-          await db.purchases.clear();
-          await db.stockAdjustments.clear();
-          await db.expenses.clear();
-          await db.shifts.clear();
-          await db.settings.clear();
+        for (const tbl of allTables) {
+          if (tbl && typeof tbl.clear === 'function') {
+            await tbl.clear();
+          }
+        }
+
+        // Clear app caches & state in localStorage
+        const keysToClear = [
+          'pos_offline_queue_v1',
+          'pos_custom_expense_categories',
+          'pos_store_logo_backup',
+          'lankapos_show_mrp',
+          'lankapos_last_sync',
+          'pos_saved_passwords'
+        ];
+        keysToClear.forEach(k => {
+          try { localStorage.removeItem(k); } catch (e) {}
         });
 
-        // Re-seed clean starting catalog and zero-transaction state
+        try {
+          if (isCleanZero) {
+            localStorage.setItem('lankapos_skip_demo_seed', 'true');
+          } else {
+            localStorage.removeItem('lankapos_skip_demo_seed');
+          }
+        } catch (e) {}
+
+        // Re-seed users, settings, categories (and demo items only if Factory Demo Reset)
         await seedDatabaseIfEmpty();
 
       } else if (selectedOption === 'selective') {
@@ -24513,8 +24576,13 @@ const BackupManager = {
           }
         });
 
+        if (clearProducts || clearCustomers || clearFarmers || clearSales || clearExpenses) {
+          try { localStorage.setItem('lankapos_skip_demo_seed', 'true'); } catch (e) {}
+        }
+
       } else {
         // Transactions Only Reset: Clears sales, saleItems, returns, expenses, shifts, holdBills, adjustments, creditPayments
+        try { localStorage.setItem('lankapos_skip_demo_seed', 'true'); } catch (e) {}
         const txnTables = [
           db.sales, db.saleItems, db.returns, db.vouchers, db.holdBills,
           db.purchases, db.stockAdjustments, db.expenses, db.shifts
@@ -24544,7 +24612,10 @@ const BackupManager = {
       }
 
       SoundManager.playSuccessChime();
-      alert(`✅ පද්ධතිය සාර්ථකව Reset කරන ලදී!\n\nපැරණි සියලුම දත්ත අඩංගු Backup ගොනුව (LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json) ඔබගේ Downloads ෆෝල්ඩරයට Download විය.\n\nපද්ධතිය දැන් නැවත Reload වේ...`);
+      const backupMsg = shouldAutoBackup
+        ? `\n\nපැරණි දත්ත Backup ගොනුව (LankaPOS_AutoBackup_Before_Reset_${timeStampStr}.json) Download විය.`
+        : '';
+      alert(`✅ පද්ධතිය සාර්ථකව Reset කරන ලදී!${backupMsg}\n\nපද්ධතිය දැන් නැවත Reload වේ...`);
 
       window.location.reload();
     } catch (err) {
@@ -26385,27 +26456,6 @@ window.togglePasswordVisibility = function() {
   const input = document.getElementById('loginPasswordInput');
   if (input) {
     input.type = input.type === 'password' ? 'text' : 'password';
-  }
-};
-
-window.quickFillLogin = async function(u, p) {
-  const uInput = document.getElementById('loginUsernameInput');
-  const pInput = document.getElementById('loginPasswordInput');
-  const loginError = document.getElementById('loginErrorMessage');
-  if (uInput) uInput.value = u;
-  if (pInput) pInput.value = p;
-  if (loginError) loginError.classList.add('hidden');
-
-  const res = await AuthManager.loginWithCredentials(u, p);
-  if (!res.success) {
-    if (loginError) {
-      loginError.textContent = res.message;
-      loginError.classList.remove('hidden');
-    }
-  } else {
-    if (pInput) pInput.value = '';
-    const landingTab = AuthManager.hasPermission('dashboard') ? 'dashboard' : 'pos';
-    App.switchTab(landingTab);
   }
 };
 

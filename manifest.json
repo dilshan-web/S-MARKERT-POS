@@ -37,6 +37,12 @@
       "short_name": "Dashboard",
       "description": "View live store sales and analytics",
       "url": "./index.html#dashboard"
+    },
+    {
+      "name": "Collection & Farmer App",
+      "short_name": "Collection",
+      "description": "Mobile credit collection and farmer produce intake",
+      "url": "./index.html#collection"
     }
   ]
 }

@@ -37,7 +37,7 @@
     if ('caches' in window) {
       caches.keys().then(function(names) {
         for (var n of names) {
-          if (n !== 'lankapos-v3.8.0-offline-pwa') {
+          if (n !== 'lankapos-v4.1.2-full-history-mobile-sms') {
             caches.delete(n);
           }
         }
@@ -447,18 +447,63 @@ input[type=number] {
   display: none;
 }
 
+/* Explicit Mobile Mode toggle (works on phones in desktop-site/landscape or small tablets) */
+body.force-mobile-mode aside {
+  display: none !important;
+}
+body.force-mobile-mode .mobile-bottom-nav {
+  display: flex !important;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(15, 23, 42, 0.96);
+  backdrop-filter: blur(12px);
+  z-index: 45;
+}
+body.force-mobile-mode #appShell main {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+}
+body.force-mobile-mode #posMobileSegmentToggle {
+  display: flex !important;
+}
+body.force-mobile-mode.mobile-pos-cart-active #posRightProductsPane {
+  display: none !important;
+}
+body.force-mobile-mode.mobile-pos-cart-active #posLeftCartPane {
+  display: flex !important;
+  width: 100% !important;
+}
+body.force-mobile-mode.mobile-pos-products-active #posLeftCartPane {
+  display: none !important;
+}
+body.force-mobile-mode.mobile-pos-products-active #posRightProductsPane {
+  display: flex !important;
+  width: 100% !important;
+}
+body.force-mobile-mode .mobile-floating-checkout {
+  display: flex !important;
+  position: fixed;
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  left: 10px;
+  right: 10px;
+  z-index: 40;
+}
+
 /* PC, Laptops & POS Terminals (>= 768px) - Full Desktop Supermarket UI */
 @media screen and (min-width: 768px) {
-  /* Completely hide all mobile controls on PC */
-  .mobile-bottom-nav,
-  .mobile-floating-checkout,
-  #posMobileSegmentToggle,
+  /* Completely hide all mobile controls on PC (unless user explicitly turns on Mobile Mode) */
+  body:not(.force-mobile-mode) .mobile-bottom-nav,
+  body:not(.force-mobile-mode) .mobile-floating-checkout,
+  body:not(.force-mobile-mode) #posMobileSegmentToggle,
   #mobileMoreMenuDrawer {
     display: none !important;
   }
   
-  /* Always show full desktop sidebar navigation on PC */
-  aside {
+  /* Always show full desktop sidebar navigation on PC (unless Mobile Mode is toggled ON) */
+  body:not(.force-mobile-mode) aside {
     display: flex !important;
     width: 14rem !important;
     min-width: 14rem !important;
@@ -481,9 +526,9 @@ input[type=number] {
     display: block !important;
   }
 
-  /* Always show dual-pane POS terminal (Cart on Left, Products on Right) */
-  #posLeftCartPane,
-  #posRightProductsPane {
+  /* Always show dual-pane POS terminal on PC (unless Mobile Mode is toggled ON) */
+  body:not(.force-mobile-mode) #posLeftCartPane,
+  body:not(.force-mobile-mode) #posRightProductsPane {
     display: flex !important;
   }
 }
@@ -896,10 +941,11 @@ html.light ::-webkit-scrollbar-thumb:hover {
         <script>
     // ===== INSTANT LOGIN & AUTH GUARD (Supports Company Controller, Strict Passwords & Subscription Check) =====
     var BUILTIN_ACCOUNTS = [
-      { username:'admin',    password:'admin',    pin:'9999', role:'admin',    fullName:'Super Admin' },
-      { username:'manager',  password:'manager123',pin:'4321',role:'manager',  fullName:'Manager' },
-      { username:'cashier1', password:'cashier123',pin:'1234',role:'cashier',  fullName:'Cashier 1' },
-      { username:'cashier',  password:'cashier123',pin:'1234',role:'cashier',  fullName:'Cashier 1' }
+      { username:'admin',      password:'admin',         pin:'9999', role:'admin',     fullName:'Super Admin' },
+      { username:'manager',    password:'manager123',    pin:'4321', role:'manager',   fullName:'Manager' },
+      { username:'cashier1',   password:'cashier123',    pin:'1234', role:'cashier',   fullName:'Cashier 1' },
+      { username:'cashier',    password:'cashier123',    pin:'1234', role:'cashier',   fullName:'Cashier 1' },
+      { username:'collection', password:'collection123', pin:'7777', role:'collector', fullName:'Collection Officer (ණය එකතු කිරීම)' }
     ];
 
     function getSavedPasswords() {
@@ -996,12 +1042,12 @@ html.light ::-webkit-scrollbar-thumb:hover {
 
       var matched = allDbUsers.find(function(userRecord) {
         var dbU = (userRecord.username || '').toLowerCase().trim();
-        return dbU === u || (u === 'cashier' && dbU === 'cashier1');
+        return dbU === u || (u === 'cashier' && dbU === 'cashier1') || (u === 'collector' && dbU === 'collection');
       });
 
       if (matched) {
         var savedPwds = getSavedPasswords();
-        var savedObj = savedPwds[u] || {};
+        var savedObj = savedPwds[u] || savedPwds[(matched.username || '').toLowerCase()] || {};
         var dbPass = (matched.password || savedObj.password || '').trim();
         var dbPin = (matched.pin || savedObj.pin || '').trim();
 
@@ -1012,7 +1058,8 @@ html.light ::-webkit-scrollbar-thumb:hover {
           if (dbPass && dbPass === p) isValid = true;
           else if (dbPin && dbPin === p) isValid = true;
           else if (matched.username === 'admin' && (p === 'admin' || p === 'admin123' || p === 'admin6435')) isValid = true;
-          else if (!dbPass && (p === 'admin' || p === 'admin123' || p === 'cashier123')) isValid = true;
+          else if (matched.role === 'collector' && !dbPass && p === 'collection123') isValid = true;
+          else if (!dbPass && matched.role !== 'collector' && (p === 'admin' || p === 'admin123' || p === 'cashier123')) isValid = true;
         }
 
         if (!isValid) return { error: 'invalid_password' };
@@ -1053,7 +1100,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
       var savedPwds = getSavedPasswords();
       for (var i = 0; i < BUILTIN_ACCOUNTS.length; i++) {
         var acc = BUILTIN_ACCOUNTS[i];
-        if (acc.username === u || (u === 'cashier' && acc.username === 'cashier1')) {
+        if (acc.username === u || (u === 'cashier' && acc.username === 'cashier1') || (u === 'collector' && acc.username === 'collection')) {
           var saved = savedPwds[acc.username] || null;
           var validPassword = saved ? saved.password : acc.password;
           var validPin = (saved && saved.pin) ? saved.pin : acc.pin;
@@ -1074,6 +1121,15 @@ html.light ::-webkit-scrollbar-thumb:hover {
     function getRoleDefaultPermissions(role) {
       if (role === 'company_controller') {
         return { all: true, company_controller: true, dashboard: true, pos: true, inventory: true, settings: true, users: true };
+      }
+      if (role === 'collector') {
+        return {
+          collection: true, customers: true, credit: true, farmers: true,
+          pos: false, dashboard: false, inventory: false, grn: false, suppliers: false,
+          expenses: false, shifts: false, reports: false, settings: false, users: false,
+          allowCreditEdit: false, allowCreditDelete: false, allowPriceEdit: false,
+          allowDiscount: false, allowReturns: false, allowDelete: false, allowStockAdjustment: false
+        };
       }
       if (role === 'cashier') {
         return {
@@ -1126,11 +1182,40 @@ html.light ::-webkit-scrollbar-thumb:hover {
         return;
       }
 
+      if (user.role === 'collector') {
+        var ctrlShellCol = document.getElementById('controllerShell');
+        if (ctrlShellCol) { ctrlShellCol.classList.add('hidden'); ctrlShellCol.style.display = 'none'; }
+        var appShellCol = document.getElementById('appShell');
+        if (appShellCol) { appShellCol.classList.add('hidden'); appShellCol.style.display = 'none'; }
+        var colShellEl = document.getElementById('collectionShell');
+        if (colShellEl) { colShellEl.classList.remove('hidden'); colShellEl.style.display = 'flex'; }
+        setTimeout(function() {
+          if (window.CollectionApp && typeof CollectionApp.init === 'function') {
+            CollectionApp.init().catch(function(){});
+          }
+        }, 30);
+        return;
+      }
+
       // Regular User (Admin, Manager, Cashier)
+      var colShellHide = document.getElementById('collectionShell');
+      if (colShellHide) { colShellHide.classList.add('hidden'); colShellHide.style.display = 'none'; }
       var ctrlShell = document.getElementById('controllerShell');
       if (ctrlShell) { ctrlShell.classList.add('hidden'); ctrlShell.style.display = 'none'; }
       var shell = document.getElementById('appShell');
       if (shell) { shell.classList.remove('hidden'); shell.style.display = 'flex'; }
+
+      if (window.location.hash === '#collection') {
+        if (shell) { shell.classList.add('hidden'); shell.style.display = 'none'; }
+        var colOpen = document.getElementById('collectionShell');
+        if (colOpen) { colOpen.classList.remove('hidden'); colOpen.style.display = 'flex'; }
+        setTimeout(function() {
+          if (window.CollectionApp && typeof CollectionApp.init === 'function') {
+            CollectionApp.init().catch(function(){});
+          }
+        }, 30);
+        return;
+      }
 
       if (window.App && typeof window.App.startLiveClock === 'function') {
         try { window.App.startLiveClock(); } catch(e){}
@@ -1215,13 +1300,6 @@ html.light ::-webkit-scrollbar-thumb:hover {
       }
       return false;
     };
-    window.quickFillLogin = function(u, p) {
-      var uInput = document.getElementById('loginUsernameInput');
-      var pInput = document.getElementById('loginPasswordInput');
-      if (uInput) uInput.value = u;
-      if (pInput) pInput.value = p;
-      if (window.handleLoginFormSubmit) window.handleLoginFormSubmit();
-    };
   </script>
 
   <!-- =========================================================================
@@ -1234,16 +1312,14 @@ html.light ::-webkit-scrollbar-thumb:hover {
       <span id="themeToggleTextLogin">Light Mode</span>
     </button>
 
-    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/80 flex flex-col items-center animate-fade-in my-auto">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/80 flex flex-col items-center animate-fade-in my-auto">
       
       <!-- Brand Logo Container -->
-      <div id="loginLogoContainer" class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-600/30 mb-3 overflow-hidden p-1">
-        <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+      <div id="loginLogoContainer" class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-600/30 mb-3 overflow-hidden p-1">
+        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
       </div>
       
-      <h1 data-i18n="loginSupermarket" class="text-xl font-black tracking-tight text-white uppercase text-center">LANKA MEGA SUPERMARKET</h1>
-      <p data-i18n="loginTagline" class="text-xs text-sky-400 font-semibold mb-1">Supermarket POS & Inventory System</p>
-      <p data-i18n="loginSubtitle" class="text-xs text-slate-400 mb-5">Login with Username & Password</p>
+      <h1 data-i18n="loginWelcome" class="text-2xl font-black tracking-tight text-white text-center mb-5">Welcome</h1>
 
       <!-- Error Message -->
       <div id="loginErrorMessage" class="w-full p-3 bg-rose-950/80 border border-rose-800 text-rose-200 text-xs rounded-xl font-medium mb-4 text-center hidden"></div>
@@ -1280,6 +1356,24 @@ html.light ::-webkit-scrollbar-thumb:hover {
 
 
       </form>
+
+      <!-- Quick Collection App Shortcut Icon -->
+      <div class="w-full mt-4 pt-4 border-t border-slate-800/90">
+        <button type="button" onclick="var u=document.getElementById('loginUsernameInput'); var p=document.getElementById('loginPasswordInput'); if(u) u.value='collection'; if(p) { p.value=''; p.focus(); }"
+                class="w-full p-2.5 bg-gradient-to-r from-emerald-950/80 via-teal-950/80 to-amber-950/70 hover:from-emerald-900/80 hover:to-amber-900/70 border border-emerald-700/60 rounded-2xl flex items-center gap-3 transition active:scale-[0.98] cursor-pointer shadow-lg">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-500 to-amber-400 flex items-center justify-center shadow-lg shadow-emerald-600/30 shrink-0">
+            <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 10.5l1.5 1.5 3.5-3.5"/>
+            </svg>
+          </div>
+          <div class="text-left min-w-0 flex-1">
+            <div class="text-xs font-black text-emerald-300 leading-tight">Collection Mobile App</div>
+            <div class="text-[10px] text-slate-400 leading-tight mt-0.5">ණය එකතු කිරීම &amp; ගොවීන් (Tap කර Password ගහන්න)</div>
+          </div>
+          <span class="text-emerald-400 text-sm font-black pr-1">→</span>
+        </button>
+      </div>
 
     </div>
   </div>
@@ -1461,6 +1555,12 @@ html.light ::-webkit-scrollbar-thumb:hover {
           <span id="themeToggleText" class="hidden sm:inline font-semibold">Light Mode</span>
         </button>
 
+        <!-- Mobile Phone Layout Toggle -->
+        <button id="headerMobileModeBtn" onclick="App.toggleMobileMode()" class="px-2 sm:px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm cursor-pointer" title="Switch to Mobile Phone Mode">
+          <span>📱</span>
+          <span class="hidden lg:inline">Mobile</span>
+        </button>
+
         <!-- Language Switcher Button (English / සිංහල / Dual) -->
         <button id="langToggleBtn" onclick="I18n.toggleLanguage()" class="px-2 sm:px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 hover:text-sky-300 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm" title="Click to Switch Language (English / සිංහල / Dual)">
           <span>🌐</span>
@@ -1522,6 +1622,12 @@ html.light ::-webkit-scrollbar-thumb:hover {
             <span class="hidden md:inline">Credit Management</span>
           </button>
 
+          <!-- Mobile Collection & Farmer App Launcher -->
+          <button onclick="App.openCollectionApp()" data-permission="credit" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-extrabold transition text-emerald-300 hover:text-white bg-gradient-to-r from-emerald-950/80 to-teal-950/70 hover:from-emerald-700 hover:to-teal-700 border border-emerald-700/60 cursor-pointer shadow-sm" title="Open Mobile Collection & Farmer App">
+            <span class="w-5 h-5 rounded-md bg-gradient-to-tr from-emerald-400 to-amber-400 text-slate-950 flex items-center justify-center text-[11px] font-black shrink-0">📱</span>
+            <span class="hidden md:inline">Collection App</span>
+          </button>
+
           <!-- Customers & Loyalty -->
           <button onclick="App.switchTab('customers')" data-tab="customers" data-permission="customers" class="nav-tab-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-slate-400 hover:bg-slate-800 cursor-pointer">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
@@ -1566,6 +1672,12 @@ html.light ::-webkit-scrollbar-thumb:hover {
           <button onclick="App.switchTab('settings')" data-tab="settings" data-permission="settings" class="nav-tab-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-slate-400 hover:bg-slate-800 cursor-pointer">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             <span class="hidden md:inline" data-i18n="settings">Settings & Backup</span>
+          </button>
+
+          <!-- Full System Reset Button -->
+          <button id="sidebarFullResetBtn" type="button" onclick="BackupManager.openResetSystemModal()" data-permission="settings" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 border border-transparent hover:border-rose-800/70 cursor-pointer" title="සම්පූර්ණ පද්ධතියම Reset කරන්න (Full System Reset)">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span class="hidden md:inline">සියල්ල Reset (System)</span>
           </button>
         </nav>
 
@@ -1656,6 +1768,81 @@ html.light ::-webkit-scrollbar-thumb:hover {
               </button>
               <button onclick="ReportsManager.printA4Report()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
                 <span>🖨️</span> <span>A4 Report</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Mobile Apps Launcher Strip (Beautiful Home Screen App Icons) -->
+          <div class="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 via-emerald-950/40 to-amber-950/30 border border-emerald-800/50 rounded-2xl shadow-lg">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <span class="text-sm">📲</span>
+                <span class="text-xs font-black uppercase tracking-wider text-emerald-300">Quick Mobile Apps (යෙදුම් කෙටිමං)</span>
+              </div>
+              <span class="text-[10px] text-slate-400 hidden sm:inline">Phone / Tablet හි භාවිතයට පහසු මොබයිල් ඇප්</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <!-- Main Featured App Icon: Collection App -->
+              <button type="button" onclick="App.openCollectionApp('credit')"
+                      class="group relative p-3 bg-slate-950/80 hover:bg-slate-900 border border-emerald-700/60 hover:border-emerald-400 rounded-2xl flex items-center gap-3 text-left transition active:scale-[0.98] shadow-md cursor-pointer">
+                <div class="relative w-12 h-12 rounded-[16px] bg-gradient-to-tr from-emerald-500 via-teal-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-emerald-500/35 shrink-0 group-hover:scale-105 transition">
+                  <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 11l2 2 4-4"/>
+                  </svg>
+                  <span id="dashCollectionCreditBadge" class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 bg-rose-500 text-white text-[10px] font-black rounded-full flex items-center justify-center border-2 border-slate-950 shadow">0</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-black text-white leading-tight truncate">Collection App</div>
+                  <div class="text-[10px] text-emerald-400 font-semibold mt-0.5 truncate">ණය එකතු කිරීම</div>
+                  <div id="dashCollectionDueText" class="text-[10px] font-mono text-rose-300 font-bold truncate">Rs. 0.00</div>
+                </div>
+              </button>
+
+              <!-- App Icon 2: Farmer Mobile Intake & Pending Prices -->
+              <button type="button" onclick="App.openCollectionApp('farmer')"
+                      class="group relative p-3 bg-slate-950/80 hover:bg-slate-900 border border-amber-700/60 hover:border-amber-400 rounded-2xl flex items-center gap-3 text-left transition active:scale-[0.98] shadow-md cursor-pointer">
+                <div class="relative w-12 h-12 rounded-[16px] bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center shadow-lg shadow-amber-500/30 shrink-0 group-hover:scale-105 transition">
+                  <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M12 7c-3 0-5-2-5-2s0 5 5 5M12 11c3 0 5-2 5-2s0 5-5 5M8 21h8"/>
+                  </svg>
+                  <span id="dashCollectionPendingBadge" class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 bg-rose-500 text-white text-[10px] font-black rounded-full flex items-center justify-center border-2 border-slate-950 shadow animate-pulse">0</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-black text-white leading-tight truncate">Farmer Intake</div>
+                  <div class="text-[10px] text-amber-300 font-semibold mt-0.5 truncate">ගොවීන් / මිල පසුවට</div>
+                  <div id="dashFarmerPendingText" class="text-[10px] font-mono text-amber-200 font-bold truncate">මිල නැති: 0</div>
+                </div>
+              </button>
+
+              <!-- App Icon 3: Store Credit Desktop -->
+              <button type="button" onclick="App.switchTab('credit')"
+                      class="group p-3 bg-slate-950/80 hover:bg-slate-900 border border-sky-800/60 hover:border-sky-400 rounded-2xl flex items-center gap-3 text-left transition active:scale-[0.98] shadow-md cursor-pointer">
+                <div class="w-12 h-12 rounded-[16px] bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/30 shrink-0 group-hover:scale-105 transition">
+                  <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-black text-white leading-tight truncate">Credit Book</div>
+                  <div class="text-[10px] text-sky-300 font-semibold mt-0.5 truncate">ණය ලෙජරය</div>
+                  <div class="text-[10px] text-slate-400 truncate">විවෘත කරන්න →</div>
+                </div>
+              </button>
+
+              <!-- App Icon 4: Install Phone App (PWA) -->
+              <button type="button" onclick="PWAInstallManager.promptInstall()"
+                      class="group p-3 bg-slate-950/80 hover:bg-slate-900 border border-violet-700/60 hover:border-violet-400 rounded-2xl flex items-center gap-3 text-left transition active:scale-[0.98] shadow-md cursor-pointer">
+                <div class="w-12 h-12 rounded-[16px] bg-gradient-to-tr from-violet-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-violet-500/30 shrink-0 group-hover:scale-105 transition">
+                  <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-black text-white leading-tight truncate">Install App</div>
+                  <div class="text-[10px] text-violet-300 font-semibold mt-0.5 truncate">Phone Home Icon</div>
+                  <div class="text-[10px] text-slate-400 truncate">Add to Screen</div>
+                </div>
               </button>
             </div>
           </div>
@@ -1899,9 +2086,9 @@ html.light ::-webkit-scrollbar-thumb:hover {
                 <svg class="w-4 h-4 absolute left-3 top-2.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
               </div>
 
-              <!-- Budry Scale Live Indicator & Settings Button -->
+              <!-- Budry Scale Live Indicator & Settings Button (Desktop/Laptop only — hidden on phone so search bar has full room) -->
               <button id="posScaleConnectBtn" type="button" onclick="ScaleManager.toggleConnection()" 
-                      class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 border border-slate-700 cursor-pointer" 
+                      class="hidden md:flex px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition items-center gap-1.5 shrink-0 border border-slate-700 cursor-pointer" 
                       title="Budry Electronic Scale (MFD-51)">
                 <span id="posScaleIcon" class="text-sm">⚖️</span>
                 <span id="posScaleStatusText" class="font-mono">Scale</span>
@@ -2385,6 +2572,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
               </button>
               <button type="button" id="farmerSubTab_history" onclick="FarmerManager.switchSubView('history')" class="farmer-subtab-btn px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-850">
                 <span>📋</span> <span>භාරගැනීම් ඉතිහාසය (History)</span>
+                <span id="farmerPendingPriceBadge" class="hidden px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-500 text-slate-950 animate-pulse">0</span>
               </button>
               <button type="button" id="farmerSubTab_payments" onclick="FarmerManager.switchSubView('payments')" class="farmer-subtab-btn px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-850">
                 <span>💵</span> <span>ගෙවීම් ලෙජරය (Payments)</span>
@@ -2600,17 +2788,20 @@ html.light ::-webkit-scrollbar-thumb:hover {
                         <span>⚖️</span> <span>Scale</span>
                       </button>
                     </label>
-                    <input id="farmerVegWeightInput" type="number" step="0.05" min="0.01" placeholder="25.5"
+                    <input id="farmerVegWeightInput" type="number" step="any" min="0.01" placeholder="25.5"
                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); const p = document.getElementById('farmerVegPriceInput'); if(p){ p.focus(); p.select(); } }"
                            class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono font-bold text-sm focus:border-emerald-500" />
                   </div>
 
-                  <!-- Price per KG (Enter adds item directly) -->
+                  <!-- Price per KG (Optional - leave blank to set price later) -->
                   <div class="sm:col-span-3 space-y-1">
-                    <label class="block text-slate-300 font-semibold">මිල (Price/KG) *</label>
+                    <label class="block text-slate-300 font-semibold flex items-center justify-between gap-1">
+                      <span>මිල/KG</span>
+                      <span class="text-[9px] text-amber-300 font-bold">(හිස් = පසුව)</span>
+                    </label>
                     <div class="relative">
                       <span class="absolute left-2.5 top-3 text-slate-400 font-bold text-xs">Rs.</span>
-                      <input id="farmerVegPriceInput" type="number" step="0.5" min="0" placeholder="180"
+                      <input id="farmerVegPriceInput" type="number" step="0.5" min="0" placeholder="පසුව / 180"
                              onkeydown="if(event.key === 'Enter'){ event.preventDefault(); FarmerManager.addItemToIntake(); }"
                              class="w-full p-2.5 pl-8 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono font-bold text-sm focus:border-emerald-500" />
                     </div>
@@ -2797,6 +2988,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
                 <select onchange="FarmerManager.historyFilterStatus = this.value; FarmerManager.renderHistoryTable()"
                         class="p-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 font-bold">
                   <option value="all">සියලුම බිල්පත් (All Slips)</option>
+                  <option value="price_pending">⏳ මිල දැමීමට ඇති (Price Pending)</option>
                   <option value="unpaid">හිඟ (Unpaid / Pending)</option>
                   <option value="partial">අර්ධ ගෙවීම් (Partial)</option>
                   <option value="paid">ගෙවා අවසන් (Fully Paid)</option>
@@ -4866,6 +5058,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
             <label class="block text-slate-300 font-semibold mb-1">Role *</label>
             <select id="userRoleSelect" onchange="AuthManager.updatePermissionCheckboxesByRole(this.value)" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-bold">
               <option value="cashier">Cashier</option>
+              <option value="collector">Collection Officer (ණය එකතු කරන්නා)</option>
               <option value="manager">Manager</option>
               <option value="admin">Administrator</option>
             </select>
@@ -4913,13 +5106,11 @@ html.light ::-webkit-scrollbar-thumb:hover {
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" data-perm="farmers" class="perm-checkbox rounded bg-slate-900 border-slate-700 text-sky-500" />
-              </td></tr>
-              <tr class="border-t border-slate-800/60">
-                <td class="px-3 py-2.5 text-slate-300 font-bold">🏫 School Credit</td>
-                <td class="px-3 py-2.5 text-slate-400 text-[11px]">Manage school accounts and credit</td>
-                <td class="px-3 py-2.5 text-center">
-                  <input type="checkbox" data-perm="schoolcredit" class="perm-checkbox rounded bg-slate-900 border-slate-700 text-sky-500" />
                 <span>Farmer Produce &amp; Payables (ගොවීන්ගේ එළවළු)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" data-perm="schoolcredit" class="perm-checkbox rounded bg-slate-900 border-slate-700 text-sky-500" />
+                <span>School Credit (පාසල් ණය)</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" data-perm="expenses" class="perm-checkbox rounded bg-slate-900 border-slate-700 text-sky-500" />
@@ -5079,26 +5270,44 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
 
       <!-- Auto Backup Notice Box -->
-      <div class="my-4 p-3.5 bg-emerald-950/40 border border-emerald-700/60 rounded-2xl flex items-start gap-3">
-        <span class="text-xl shrink-0">🛡️</span>
-        <div>
-          <div class="font-bold mb-0.5 text-emerald-300">100% ආරක්ෂිතයි (Automatic Safety Backup):</div>
-          <div class="text-emerald-200/90 text-xs">Reset කිරීමට පෙර දැනට ඇති සියලුම Products, Sales Invoices, Reports, Customers සහ Settings සම්පූර්ණ JSON Backup එකක් ලෙස ඔබගේ පරිගණකයට (Downloads ෆෝල්ඩරයට) Auto-Download කරනු ලැබේ.</div>
+      <div class="my-4 p-3.5 bg-emerald-950/40 border border-emerald-700/60 rounded-2xl space-y-2">
+        <div class="flex items-start gap-3">
+          <span class="text-xl shrink-0">🛡️</span>
+          <div>
+            <div class="font-bold mb-0.5 text-emerald-300">ආරක්ෂිත Backup පිටපත (Safety Backup):</div>
+            <div class="text-emerald-200/90 text-xs">Reset කිරීමට පෙර දැනට ඇති සියලුම Products, Sales Invoices, Reports, Customers සහ Settings JSON Backup එකක් ලෙස Download කළ හැක.</div>
+          </div>
         </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-emerald-200 cursor-pointer pt-1 border-t border-emerald-800/50 select-none">
+          <input type="checkbox" id="resetAutoBackupCheck" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
+          <span>Reset කිරීමට පෙර Auto-Backup JSON ගොනුව Download කරන්න</span>
+        </label>
       </div>
 
       <div class="space-y-3 mb-5 text-xs text-slate-300">
         <div class="font-bold text-slate-200">කරුණාකර ඔබට අවශ්‍ය Reset ක්‍රමය තෝරන්න:</div>
 
-        <!-- Option A: Full Clean Supermarket Reset -->
-        <label class="p-3.5 bg-slate-950 border border-slate-800 hover:border-rose-600 rounded-2xl flex items-start gap-3 cursor-pointer transition">
-          <input type="radio" name="resetOptionChoice" value="full" checked class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
+        <!-- Option 0: Full Clean Zero Reset (Blank Fresh Start) -->
+        <label class="p-3.5 bg-slate-950 border-2 border-rose-700/70 hover:border-rose-500 rounded-2xl flex items-start gap-3 cursor-pointer transition">
+          <input type="radio" name="resetOptionChoice" value="full_clean" checked class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
           <div class="flex-1">
-            <div class="font-bold text-sm text-slate-100 flex items-center justify-between">
-              <span>🔄 Full Supermarket Reset (සම්පූර්ණ පද්ධතියම Restart)</span>
-              <span class="text-[10px] px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-bold uppercase">All Clean</span>
+            <div class="font-bold text-sm text-rose-300 flex items-center justify-between gap-2">
+              <span>🧹 Full Clean System Reset (සියල්ල මකා 0 සිට පටන් ගන්න)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-bold uppercase shrink-0">Zero / Fresh</span>
             </div>
-            <p class="text-[11px] text-slate-400 mt-1">Products, Customers, Farmers, Sales, Reports, Settings - සියල්ල Delete වේ. Default Supermarket Catalogue එක සමඟ නැවත Restart වේ.</p>
+            <p class="text-[11px] text-slate-400 mt-1">Products, Sales, Expenses, Cash-Flow, Customers, Farmers, Suppliers, Credits, Settings - සියල්ලම සම්පූර්ණයෙන් මැකී 0 සිට අලුතින්ම පටන් ගනී (Login ගිණුම් පමණක් ඉතිරි වේ).</p>
+          </div>
+        </label>
+
+        <!-- Option A: Factory Demo Reset -->
+        <label class="p-3.5 bg-slate-950 border border-slate-800 hover:border-rose-600 rounded-2xl flex items-start gap-3 cursor-pointer transition">
+          <input type="radio" name="resetOptionChoice" value="full" class="mt-1 text-rose-600 focus:ring-0 bg-slate-900 border-slate-700" onchange="document.getElementById('selectiveResetOptions').classList.add('hidden')" />
+          <div class="flex-1">
+            <div class="font-bold text-sm text-slate-100 flex items-center justify-between gap-2">
+              <span>🔄 Factory Demo Reset (මුල් ආදර්ශ භාණ්ඩ සමඟ Reset)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-bold uppercase shrink-0">Demo Data</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">සියලු දත්ත මකා Default Demo Catalogue එක සමඟ නැවත Restart වේ.</p>
           </div>
         </label>
 
@@ -5334,6 +5543,10 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
 
       <div class="grid grid-cols-3 gap-2.5 py-2">
+        <button onclick="App.closeMobileMoreDrawer(); App.openCollectionApp();" class="p-3 bg-gradient-to-tr from-emerald-900/70 to-teal-900/70 hover:bg-emerald-800 border border-emerald-500/60 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
+          <span class="text-xl">📱</span>
+          <span class="text-[11px] font-black text-emerald-200">Collection App</span>
+        </button>
         <button onclick="App.closeMobileMoreDrawer(); InventoryManager.openBulkStockModal();" class="p-3 bg-gradient-to-tr from-violet-900/60 to-indigo-900/60 hover:bg-violet-800 border border-violet-500/60 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
           <span class="text-xl">📋</span>
           <span class="text-[11px] font-black text-violet-200">Market Intake</span>
@@ -5381,6 +5594,10 @@ html.light ::-webkit-scrollbar-thumb:hover {
         <button onclick="App.switchTab('settings')" data-permission="settings" class="p-3 bg-slate-850 hover:bg-slate-800 border border-slate-700/80 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
           <span class="text-xl">⚙️</span>
           <span class="text-[11px] font-bold text-slate-200" data-i18n="settings">Settings</span>
+        </button>
+        <button id="mobileMenuFullResetBtn" type="button" onclick="App.closeMobileMoreDrawer(); BackupManager.openResetSystemModal();" data-permission="settings" class="p-3 bg-rose-950/50 hover:bg-rose-900/70 border border-rose-800/80 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
+          <span class="text-xl">🔄</span>
+          <span class="text-[11px] font-bold text-rose-300">System Reset</span>
         </button>
         <button id="mobileMenuPwaInstallBtn" onclick="PWAInstallManager.promptInstall()" class="p-3 bg-gradient-to-tr from-sky-900/80 to-emerald-900/80 border border-sky-600/50 rounded-2xl flex flex-col items-center text-center gap-1.5 transition">
           <span class="text-xl">📱</span>
@@ -5883,12 +6100,18 @@ html.light ::-webkit-scrollbar-thumb:hover {
           <label class="text-slate-400">SMS Message (පණිවිඩය)</label>
           <span id="smsModalCharCount" class="text-[11px] font-mono text-slate-400">0 chars</span>
         </div>
+        <div class="mb-1.5">
+          <span id="smsModalModeBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/70">💻 Laptop Token / Gateway SMS</span>
+        </div>
         <textarea id="smsModalMessageInput" rows="8" oninput="SMSManager.updateCharCount()" class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-xs leading-relaxed focus:outline-none focus:border-indigo-500"></textarea>
       </div>
 
       <div class="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
         <button type="button" onclick="SMSManager.sendFromModal()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 cursor-pointer">
-          <span>📲</span> <span>Send SMS (Traccar / Phone)</span>
+          <span>📲</span> <span id="smsModalPrimarySendLabel">Send SMS (Traccar / Gateway)</span>
+        </button>
+        <button id="smsModalGatewayFallbackBtn" type="button" onclick="SMSManager.sendFromModal({ forceGateway: true })" class="hidden px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-700/60 rounded-xl font-bold text-[11px] transition cursor-pointer" title="Send using Traccar Token Gateway instead">
+          Gateway
         </button>
         <button type="button" onclick="SMSManager.copyFromModal()" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold text-xs transition cursor-pointer">
           <span>📋</span> <span>Copy</span>
@@ -6423,6 +6646,467 @@ html.light ::-webkit-scrollbar-thumb:hover {
     </div>
   </div>
 
+  <!-- =========================================================================
+       MOBILE COLLECTION & FARMER FIELD APP SHELL (#collectionShell)
+       Clean, phone-sized interface connected live to the main POS database
+       ========================================================================= -->
+  <div id="collectionShell" class="hidden fixed inset-0 z-40 flex flex-col h-[100dvh] w-full bg-slate-950 text-slate-100 select-none overflow-hidden">
+    <!-- Toast Notification -->
+    <div id="colToast" class="hidden"></div>
+
+    <!-- Mobile App Top Header -->
+    <header class="h-14 px-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between shrink-0 z-20 shadow-lg">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 via-teal-500 to-amber-400 flex items-center justify-center shadow-md shadow-emerald-600/30 shrink-0">
+          <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 11l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="text-sm font-black text-white leading-tight truncate">Collection App</div>
+          <div class="flex items-center gap-1.5 text-[10px] text-slate-400">
+            <span id="colSyncDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="colSyncText" class="font-semibold text-emerald-400">Live Sync</span>
+            <span class="text-slate-600">•</span>
+            <span id="colHeaderUser" class="truncate">Collection</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="colBackToPosBtn" type="button" onclick="CollectionApp.backToMainApp()"
+                class="hidden px-2.5 py-1.5 bg-sky-700 hover:bg-sky-600 text-white rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer">
+          <span>←</span> <span>POS</span>
+        </button>
+        <button type="button" onclick="ThemeManager.toggleTheme()" class="p-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 rounded-xl text-xs cursor-pointer" title="Dark / Light">
+          🌓
+        </button>
+        <button type="button" onclick="AuthManager.logout()" class="px-2.5 py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-200 rounded-xl text-[11px] font-bold cursor-pointer">
+          Logout
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Mobile Content Area -->
+    <main class="flex-1 min-h-0 overflow-y-auto pb-24">
+      <div class="max-w-lg mx-auto p-3 space-y-3">
+
+        <!-- VIEW 1: CREDIT CUSTOMERS (ALL Customer Directory Customers) -->
+        <section id="colView_credit" class="space-y-3">
+          <!-- Compact KPI Grid -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="p-3 bg-gradient-to-br from-slate-900 to-rose-950/40 border border-rose-900/50 rounded-2xl">
+              <div class="text-[10px] font-bold text-rose-300">මුළු ණය (Total Due)</div>
+              <div id="colStatTotalDue" class="text-base font-black text-rose-400 font-mono mt-0.5 truncate">Rs. 0.00</div>
+              <div id="colStatDebtorsCount" class="text-[10px] text-slate-400">මුළු පාරිභෝගිකයින්: 0</div>
+            </div>
+            <div class="p-3 bg-gradient-to-br from-slate-900 to-emerald-950/40 border border-emerald-900/50 rounded-2xl">
+              <div class="text-[10px] font-bold text-emerald-300">අද එකතු කළ (Collected)</div>
+              <div id="colStatTodayCollected" class="text-base font-black text-emerald-400 font-mono mt-0.5 truncate">Rs. 0.00</div>
+              <div class="text-[10px] text-slate-400">Customer Directory</div>
+            </div>
+          </div>
+
+          <!-- Search Customer Directory -->
+          <div>
+            <input type="search" oninput="CollectionApp.onCreditSearchInput(this.value)"
+                   placeholder="🔍 නම, දුරකථන අංකය හෝ ලිපිනය සොයන්න..."
+                   class="w-full p-3.5 bg-slate-900 border border-slate-700 rounded-2xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <!-- All Customer Directory Cards -->
+          <div id="colCreditList" class="space-y-2.5">
+            <div class="text-center py-8 text-slate-500 text-xs">Loading customers...</div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: FARMERS (Mobile Intake + Pending Prices + List) -->
+        <section id="colView_farmer" class="hidden space-y-3">
+          <!-- Farmer Sub-Tab Switcher -->
+          <div class="flex items-center gap-1.5 bg-slate-900 p-1 rounded-2xl border border-slate-800">
+            <button type="button" id="colFarmerSubTab_intake" onclick="CollectionApp.switchFarmerSubTab('intake')"
+                    class="flex-1 py-2 px-2 rounded-xl text-[11px] font-black transition bg-amber-600 text-white shadow-md cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap">
+              <span>➕</span> <span>බාරගැනීම</span>
+            </button>
+            <button type="button" id="colFarmerSubTab_pending" onclick="CollectionApp.switchFarmerSubTab('pending')"
+                    class="flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition text-slate-400 hover:text-white cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap">
+              <span>⏳</span> <span>මිල නැති</span>
+              <span id="colFarmerPendingBadge" class="hidden px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white">0</span>
+            </button>
+            <button type="button" id="colFarmerSubTab_list" onclick="CollectionApp.switchFarmerSubTab('list')"
+                    class="flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition text-slate-400 hover:text-white cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap">
+              <span>🌾</span> <span>ගොවීන්</span>
+            </button>
+          </div>
+
+          <!-- Sub-View 2A: Mobile Quick Farmer Intake -->
+          <div id="colFarmerView_intake" class="space-y-3">
+            <!-- Step 1: Farmer (Existing List + Search + New Farmer) -->
+            <div class="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl space-y-2.5">
+              <div class="text-xs font-black text-amber-300 flex items-center justify-between gap-2">
+                <span>1. ගොවියා තෝරන්න (Farmer)</span>
+                <button type="button" onclick="CollectionApp.toggleNewFarmerBox()" class="px-2.5 py-1 bg-emerald-950 hover:bg-emerald-900 border border-emerald-700 text-emerald-300 rounded-lg text-[10px] font-black cursor-pointer">
+                  + නව ගොවියා
+                </button>
+              </div>
+
+              <!-- Full Existing Farmers Dropdown -->
+              <select id="colFarmerSelect" onchange="CollectionApp.onFarmerSelectDropdown(this.value)"
+                      class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs font-bold text-slate-100 focus:outline-none focus:border-amber-500">
+                <option value="">-- ගොවියා තෝරන්න --</option>
+              </select>
+
+              <div class="relative">
+                <input id="colFarmerSearchInput" type="text" oninput="CollectionApp.onFarmerSearchInput(this.value)"
+                       placeholder="🔍 හෝ නම / කේතය / දුරකථන සොයන්න..."
+                       class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-500" />
+                <div id="colFarmerSearchResults" class="hidden absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl max-h-56 overflow-y-auto z-30"></div>
+              </div>
+
+              <!-- Selected Farmer Badge -->
+              <div id="colSelectedFarmerBadge" class="hidden p-2.5 bg-emerald-950/60 border border-emerald-700/70 rounded-xl flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div id="colSelFarmerName" class="text-sm font-black text-emerald-300 truncate"></div>
+                  <div id="colSelFarmerPhone" class="text-[10px] text-slate-300 font-mono"></div>
+                </div>
+                <button type="button" onclick="CollectionApp.clearSelectedFarmer()" class="px-2.5 py-1 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold cursor-pointer">වෙනස්</button>
+              </div>
+
+              <!-- Inline New Farmer Box -->
+              <div id="colNewFarmerBox" class="hidden p-3 bg-slate-950 border border-emerald-700/80 rounded-xl space-y-2">
+                <div class="text-[11px] font-black text-emerald-300">➕ නව ගොවියෙකු එකතු කරන්න</div>
+                <input id="colNewFarmerName" type="text" placeholder="ගොවියාගේ නම *" class="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white" />
+                <input id="colNewFarmerPhone" type="tel" placeholder="දුරකථන අංකය (Optional)" class="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-mono" />
+                <input id="colNewFarmerAddress" type="text" placeholder="ගම / ලිපිනය (Optional)" class="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white" />
+                <button type="button" onclick="CollectionApp.saveQuickNewFarmer()" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black cursor-pointer">
+                  ✅ ගොවියා සුරකින්න (Save Farmer)
+                </button>
+              </div>
+            </div>
+
+            <!-- Step 2: Item + Weight + Optional Price -->
+            <div class="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-amber-300">2. අයිතමය සහ බර (Item &amp; KG)</span>
+                <span class="px-2 py-0.5 bg-amber-950 text-amber-300 border border-amber-700/70 rounded-full text-[9px] font-bold">මිල පසුව දමන්න පුළුවන්</span>
+              </div>
+
+              <!-- Full Existing Products Dropdown -->
+              <select id="colVegSelect" onchange="CollectionApp.onVegSelectDropdown(this.value)"
+                      class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs font-bold text-slate-100 focus:outline-none focus:border-amber-500">
+                <option value="">-- අයිතමය තෝරන්න --</option>
+              </select>
+
+              <div class="relative">
+                <input id="colVegSearchInput" type="text" oninput="CollectionApp.onVegSearchInput(this.value)"
+                       placeholder="🥕 හෝ එළවළු / අයිතමය සොයන්න / ටයිප් කරන්න..."
+                       class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-500" />
+                <div id="colVegSearchResults" class="hidden absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl max-h-56 overflow-y-auto z-30"></div>
+              </div>
+
+              <div class="grid grid-cols-12 gap-2">
+                <div class="col-span-6">
+                  <label class="block text-[10px] font-bold text-slate-300 mb-1">බර (KG) *</label>
+                  <input id="colVegWeightInput" type="number" step="any" min="0.01" inputmode="decimal" placeholder="0.00"
+                         class="w-full p-3 bg-slate-950 border border-sky-700/70 focus:border-sky-400 rounded-xl text-base font-mono font-black text-white focus:outline-none" />
+                </div>
+                <div class="col-span-6">
+                  <label class="block text-[10px] font-bold text-amber-300 mb-1">මිල/KG (Optional)</label>
+                  <input id="colVegPriceInput" type="number" step="any" min="0" inputmode="decimal" placeholder="පසුව දමන්න"
+                         class="w-full p-3 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl text-sm font-mono font-bold text-white focus:outline-none" />
+                </div>
+              </div>
+
+              <button type="button" onclick="CollectionApp.addIntakeItem(false)"
+                      class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-300 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
+                <span>➕</span> <span>ලැයිස්තුවට එක් කරන්න (Add Item)</span>
+              </button>
+
+              <!-- Added Items List -->
+              <div id="colIntakeItemsList" class="space-y-1.5 pt-1">
+                <div class="text-center py-4 text-[11px] text-slate-500">තවම අයිතම එකතු කර නැත. අයිතමය + බර (kg) දමා "➕ එක් කරන්න" ඔබන්න.</div>
+              </div>
+              <div id="colIntakeSummaryBar" class="hidden p-2.5 bg-slate-950 border border-slate-700 rounded-xl"></div>
+            </div>
+
+            <!-- Step 3: Notes, Stock Checkbox & Save -->
+            <div class="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl space-y-2.5">
+              <input id="colFarmerNotes" type="text" placeholder="සටහන් (Optional - උදා: හවසට මිල කතා කරගමු)"
+                     class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500" />
+              <label class="flex items-center gap-2.5 p-2.5 bg-slate-950/80 border border-slate-800 rounded-xl cursor-pointer text-xs">
+                <input id="colFarmerUpdateStock" type="checkbox" checked class="w-4 h-4 rounded text-emerald-500" />
+                <span class="text-slate-300 font-semibold">📦 තොගයට (Stock KG) ස්වයංක්‍රීයව එක් කරන්න</span>
+              </label>
+              <button type="button" onclick="CollectionApp.saveFarmerIntake()"
+                      class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white rounded-2xl text-sm font-black shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 cursor-pointer">
+                <span>💾</span> <span>සුරකින්න (Save Intake)</span>
+              </button>
+              <div class="text-[10px] text-center text-slate-400">
+                මිල හිස්ව තැබුවහොත් <strong class="text-amber-300">"⏳ මිල නැති"</strong> ටැබ් එකේ සුරැකේ — පසුව මිල දමන්න පුළුවන්!
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-View 2B: Pending Price Slips -->
+          <div id="colFarmerView_pending" class="hidden space-y-2.5">
+            <div class="p-3 bg-amber-950/40 border border-amber-700/60 rounded-2xl text-xs text-amber-200">
+              💡 පහත බිල්පත්වල <strong>අයිතමය, බර සහ ගොවියා</strong> සුරකින ලදී. මිල තීරණය කළ පසු <strong>"💰 මිල දමන්න"</strong> ඔබා ගණන සුරකින්න.
+            </div>
+            <div id="colFarmerPendingList" class="space-y-2.5">
+              <div class="text-center py-8 text-slate-500 text-xs">Loading...</div>
+            </div>
+          </div>
+
+          <!-- Sub-View 2C: Farmers Directory -->
+          <div id="colFarmerView_list" class="hidden space-y-2.5">
+            <input type="text" oninput="CollectionApp.farmerListSearch = this.value; CollectionApp.renderFarmersList()"
+                   placeholder="🔍 ගොවියාගේ නම / කේතය / දුරකථන..."
+                   class="w-full p-3 bg-slate-900 border border-slate-700 rounded-2xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-500" />
+            <div id="colFarmerDirectoryList" class="space-y-2">
+              <div class="text-center py-8 text-slate-500 text-xs">Loading...</div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Fixed Mobile Bottom Navigation Bar (Credit | Farmer) -->
+    <nav class="fixed bottom-0 left-0 right-0 h-16 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 flex items-stretch z-30 shadow-2xl">
+      <button type="button" id="colNav_credit" onclick="CollectionApp.switchTab('credit')"
+              class="flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-emerald-400 font-black transition cursor-pointer">
+        <span class="text-xl leading-none">💳</span>
+        <span class="text-[11px]">ණය (Credit)</span>
+      </button>
+      <div class="w-px bg-slate-800 my-2.5"></div>
+      <button type="button" id="colNav_farmer" onclick="CollectionApp.switchTab('farmer')"
+              class="relative flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-slate-200 font-semibold transition cursor-pointer">
+        <div class="relative inline-flex">
+          <span class="text-xl leading-none">🌾</span>
+          <span id="colNavFarmerBadge" class="hidden absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center border-2 border-slate-900">0</span>
+        </div>
+        <span class="text-[11px]">ගොවීන් (Farmers)</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Collection Modal A: Collect Credit Payment (Mobile Bottom Sheet) -->
+  <div id="colCollectModal" class="app-modal fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[92dvh] overflow-y-auto">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden"></div>
+      <div class="flex items-start justify-between pb-3 border-b border-slate-800 mb-3">
+        <div>
+          <h3 class="text-base font-black text-emerald-400">💰 ණය මුදල් අයවීම (Collect)</h3>
+          <div id="colCollectCustName" class="text-sm font-bold text-white mt-0.5"></div>
+          <div id="colCollectCustPhone" class="text-[11px] font-mono text-slate-400"></div>
+        </div>
+        <button type="button" onclick="document.getElementById('colCollectModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <form onsubmit="CollectionApp.submitCollectPayment(event)" class="space-y-3">
+        <div class="p-3 bg-rose-950/40 border border-rose-800/60 rounded-2xl flex items-center justify-between">
+          <span class="text-xs font-bold text-rose-200">දැනට ඇති ණය:</span>
+          <span id="colCollectCurrentBal" class="text-lg font-black font-mono text-rose-400">Rs. 0.00</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">ලැබුණු මුදල (Amount Paid LKR) *</label>
+          <input id="colCollectAmount" type="number" step="any" min="0.01" inputmode="decimal" required
+                 oninput="CollectionApp.updateCollectPreview()"
+                 class="w-full p-3.5 bg-slate-950 border border-emerald-600 rounded-2xl text-xl font-mono font-black text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <div class="grid grid-cols-5 gap-1.5 mt-2">
+            <button type="button" onclick="CollectionApp.setQuickCollectAmount('full')" class="py-1.5 bg-emerald-950 hover:bg-emerald-900 border border-emerald-700 text-emerald-300 rounded-lg text-[10px] font-black cursor-pointer">Full</button>
+            <button type="button" onclick="CollectionApp.setQuickCollectAmount(500)" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer">500</button>
+            <button type="button" onclick="CollectionApp.setQuickCollectAmount(1000)" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer">1000</button>
+            <button type="button" onclick="CollectionApp.setQuickCollectAmount(2000)" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer">2000</button>
+            <button type="button" onclick="CollectionApp.setQuickCollectAmount(5000)" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer">5000</button>
+          </div>
+        </div>
+
+        <div class="p-3 bg-slate-950 border border-slate-800 rounded-2xl flex items-center justify-between">
+          <span class="text-xs text-slate-400 font-bold">ඉතිරි ණය ශේෂය:</span>
+          <span id="colCollectNewBalPreview" class="font-mono font-black text-emerald-400 text-base">Rs. 0.00</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 mb-1">ගෙවීම් ක්‍රමය</label>
+            <select id="colCollectMethod" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-bold">
+              <option value="cash">Cash (මුදල්)</option>
+              <option value="bank">Bank Transfer</option>
+              <option value="card">Card</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 mb-1">සටහන් (Optional)</label>
+            <input id="colCollectNotes" type="text" placeholder="විස්තරය..." class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white" />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl text-sm font-black shadow-lg shadow-emerald-600/30 cursor-pointer">
+          ✅ අයවීම සුරකින්න (Save Payment)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Collection Modal B: Add Direct Credit (Mobile Bottom Sheet) -->
+  <div id="colAddCreditModal" class="app-modal fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[92dvh] overflow-y-auto">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden"></div>
+      <div class="flex items-start justify-between pb-3 border-b border-slate-800 mb-3">
+        <div>
+          <h3 class="text-base font-black text-amber-400">➕ නව ණය දැමීම (Add Credit)</h3>
+          <div id="colAddCreditCustName" class="text-sm font-bold text-white mt-0.5"></div>
+          <div id="colAddCreditCustPhone" class="text-[11px] font-mono text-slate-400"></div>
+        </div>
+        <button type="button" onclick="document.getElementById('colAddCreditModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <form onsubmit="CollectionApp.submitAddCredit(event)" class="space-y-3">
+        <div class="p-3 bg-slate-950 border border-slate-800 rounded-2xl flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-400">දැනට ඇති ණය:</span>
+          <span id="colAddCreditCurrentBal" class="text-base font-black font-mono text-rose-400">Rs. 0.00</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">එකතු කරන ණය මුදල (Credit Amount LKR) *</label>
+          <input id="colAddCreditAmount" type="number" step="any" min="0.01" inputmode="decimal" required
+                 oninput="CollectionApp.updateAddCreditPreview()"
+                 placeholder="0.00"
+                 class="w-full p-3.5 bg-slate-950 border border-amber-600 rounded-2xl text-xl font-mono font-black text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+
+        <div class="p-3 bg-amber-950/30 border border-amber-800/60 rounded-2xl flex items-center justify-between">
+          <span class="text-xs text-amber-200 font-bold">නව ණය ශේෂය:</span>
+          <span id="colAddCreditNewBalPreview" class="font-mono font-black text-amber-400 text-base">Rs. 0.00</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 mb-1">දිනය (Date)</label>
+            <input id="colAddCreditDate" type="date" class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-400 mb-1">විස්තරය (Note)</label>
+            <input id="colAddCreditNotes" type="text" placeholder="උදා: බඩු වටිනාකම..." class="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white" />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 rounded-2xl text-sm font-black shadow-lg cursor-pointer">
+          ➕ ණය එකතු කරන්න (Save Credit)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Collection Modal C: Quick New Customer -->
+  <div id="colNewCustomerModal" class="app-modal fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden"></div>
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+        <h3 class="text-base font-black text-sky-400">👤 නව පාරිභෝගිකයා (New Customer)</h3>
+        <button type="button" onclick="document.getElementById('colNewCustomerModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="colNewCustomerForm" onsubmit="CollectionApp.saveNewCustomer(event)" class="space-y-3">
+        <input id="colNewCustName" type="text" required placeholder="නම (Full Name) *" class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white" />
+        <input id="colNewCustPhone" type="tel" placeholder="දුරකථන අංකය (Phone)" class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white font-mono" />
+        <input id="colNewCustAddress" type="text" placeholder="ලිපිනය / ගම (Address)" class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white" />
+        <input id="colNewCustOpening" type="number" step="any" min="0" inputmode="decimal" placeholder="ආරම්භක ණය ශේෂය (Opening Credit - Optional)" class="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white font-mono" />
+        <button type="submit" class="w-full py-3.5 bg-sky-600 hover:bg-sky-500 text-white rounded-2xl text-sm font-black cursor-pointer">✅ සුරකින්න (Save Customer)</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Collection Modal D: Mobile Customer Credit History (Full Receipts & Payments Ledger) -->
+  <div id="colCustomerHistoryModal" class="app-modal fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[90dvh] flex flex-col">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden shrink-0"></div>
+      <div class="flex items-start justify-between pb-3 border-b border-slate-800 mb-3 shrink-0 gap-2">
+        <div class="min-w-0">
+          <h3 id="colHistCustName" class="text-base font-black text-white truncate"></h3>
+          <div class="text-xs text-slate-400">ඉතිරි ණය: <strong id="colHistCustDue" class="font-mono text-rose-400">Rs. 0.00</strong></div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="CollectionApp.sendSmsFromHistoryModal()" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">
+            📲 SMS
+          </button>
+          <button type="button" onclick="document.getElementById('colCustomerHistoryModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mb-3 shrink-0 text-center">
+        <div class="p-2 bg-slate-950 border border-amber-900/50 rounded-xl">
+          <div class="text-[9px] text-amber-300 font-bold">මුළු ණය (Total Credit)</div>
+          <div id="colHistTotalDebit" class="text-xs font-mono font-black text-amber-400">Rs. 0.00</div>
+        </div>
+        <div class="p-2 bg-slate-950 border border-emerald-900/50 rounded-xl">
+          <div class="text-[9px] text-emerald-300 font-bold">මුළු ගෙවූ (Total Paid)</div>
+          <div id="colHistTotalCredit" class="text-xs font-mono font-black text-emerald-400">Rs. 0.00</div>
+        </div>
+      </div>
+      <div id="colHistList" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Collection Modal E: Full Farmer Receipts & Payments History Ledger -->
+  <div id="colFarmerHistoryModal" class="app-modal fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[90dvh] flex flex-col">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden shrink-0"></div>
+      <div class="flex items-start justify-between pb-3 border-b border-slate-800 mb-3 shrink-0 gap-2">
+        <div class="min-w-0">
+          <h3 id="colFarmerHistName" class="text-base font-black text-white truncate"></h3>
+          <div id="colFarmerHistPhone" class="text-[11px] font-mono text-slate-400"></div>
+        </div>
+        <button type="button" onclick="document.getElementById('colFarmerHistoryModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 mb-3 shrink-0 text-center">
+        <div class="p-2 bg-slate-950 border border-sky-900/50 rounded-xl">
+          <div class="text-[9px] text-sky-300 font-bold">මුළු සැපයුම</div>
+          <div id="colFarmerHistSupplied" class="text-[11px] font-mono font-black text-sky-300">Rs. 0.00</div>
+        </div>
+        <div class="p-2 bg-slate-950 border border-emerald-900/50 rounded-xl">
+          <div class="text-[9px] text-emerald-300 font-bold">මුළු ගෙවූ</div>
+          <div id="colFarmerHistPaid" class="text-[11px] font-mono font-black text-emerald-400">Rs. 0.00</div>
+        </div>
+        <div class="p-2 bg-slate-950 border border-amber-800/60 rounded-xl">
+          <div class="text-[9px] text-amber-300 font-bold">හිඟ මුදල</div>
+          <div id="colFarmerHistDue" class="text-[11px] font-mono font-black text-amber-400">Rs. 0.00</div>
+        </div>
+      </div>
+      <div id="colFarmerHistList" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Shared Modal: Set / Update Farmer Pending Prices (Desktop & Mobile!) -->
+  <div id="farmerSetPriceModal" class="app-modal fixed inset-0 z-[110] bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+    <div class="w-full max-w-lg bg-slate-900 border-t sm:border border-amber-700/70 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[92dvh] flex flex-col">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden shrink-0"></div>
+      <div class="flex items-start justify-between pb-3 border-b border-slate-800 mb-3 shrink-0">
+        <div>
+          <h3 class="text-base font-black text-amber-400">💰 ගොවි මිල යොදන්න (Set Farmer Prices)</h3>
+          <div class="text-xs text-slate-300 font-bold mt-0.5"><span id="setPriceFarmerName"></span></div>
+          <div class="text-[10px] text-slate-400 font-mono"><span id="setPriceSlipNo"></span> • <span id="setPriceDate"></span></div>
+        </div>
+        <button type="button" onclick="document.getElementById('farmerSetPriceModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-2xl leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <form onsubmit="FarmerManager.saveSetPrices(event)" class="flex-1 flex flex-col min-h-0 gap-3">
+        <div id="setPriceItemsContainer" class="flex-1 overflow-y-auto space-y-2.5 pr-1"></div>
+
+        <div class="shrink-0 pt-2 border-t border-slate-800 space-y-2.5">
+          <div class="p-3 bg-slate-950 border border-emerald-800/60 rounded-2xl flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-300">මුළු බිලේ වටිනාකම (Total):</span>
+            <span id="setPriceGrandTotal" class="text-lg font-black font-mono text-emerald-400">Rs. 0.00</span>
+          </div>
+          <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 rounded-2xl text-sm font-black shadow-lg cursor-pointer">
+            ✅ මිල සුරකින්න (Save Prices &amp; Update Balance)
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Clean Modular PWA Scripts (Works offline, on localhost and on GitHub Pages!) -->
   <script src="./dexie.min.js"></script>
   <script src="./db.js"></script>
@@ -6436,6 +7120,7 @@ html.light ::-webkit-scrollbar-thumb:hover {
   <script src="./customers.js"></script>
   <script src="./suppliers.js"></script>
   <script src="./farmers.js"></script>
+  <script src="./collection.js"></script>
   <script src="./schoolcredit.js"></script>
   <script src="./expenses.js"></script>
   <script src="./shifts.js"></script>

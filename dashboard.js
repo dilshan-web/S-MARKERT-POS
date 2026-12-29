@@ -496,6 +496,7 @@ const DashboardManager = {
 
     // 9. Render Inventory Alerts Panel
     this.renderInventoryAlerts(allProducts, now, in30Days);
+    this.updateCollectionAppBadges().catch(() => {});
 
     // 10. Render Charts (Pass full cleanExpenses for 7-day trend & targetSales for payment breakdown)
     this.renderCharts(targetAllSales, targetSales, allSaleItems, cleanExpenses);
@@ -1095,6 +1096,43 @@ const DashboardManager = {
         <td class="p-2.5 text-right font-mono font-bold text-slate-100">${formatLKR(s.grandTotal)}</td>
       </tr>
     `).join('');
+  },
+
+  async updateCollectionAppBadges() {
+    try {
+      let totalDue = 0;
+      let debtors = 0;
+      if (typeof db !== 'undefined' && db.customers) {
+        const custs = await db.customers.toArray();
+        custs.forEach(c => {
+          const b = Number(c.creditBalance || 0);
+          if (b > 0) { totalDue += b; debtors++; }
+        });
+      }
+      let pendingPrices = 0;
+      if (typeof db !== 'undefined' && db.farmerIntakes) {
+        const intakes = await db.farmerIntakes.toArray();
+        pendingPrices = intakes.filter(i => i.pricePending === true || i.paymentStatus === 'price_pending' || (i.items || []).some(it => it.pricePending === true)).length;
+      }
+
+      const creditBadge = document.getElementById('dashCollectionCreditBadge');
+      if (creditBadge) {
+        creditBadge.textContent = debtors;
+        if (debtors > 0) creditBadge.classList.remove('hidden');
+        else creditBadge.classList.add('hidden');
+      }
+      const dueText = document.getElementById('dashCollectionDueText');
+      if (dueText) dueText.textContent = formatLKR(totalDue);
+
+      const pendingBadge = document.getElementById('dashCollectionPendingBadge');
+      if (pendingBadge) {
+        pendingBadge.textContent = pendingPrices;
+        if (pendingPrices > 0) pendingBadge.classList.remove('hidden');
+        else pendingBadge.classList.add('hidden');
+      }
+      const pendingText = document.getElementById('dashFarmerPendingText');
+      if (pendingText) pendingText.textContent = `මිල නැති: ${pendingPrices}`;
+    } catch (e) {}
   }
 };
 

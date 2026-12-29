@@ -165,6 +165,8 @@ const FarmerManager = {
         }
       });
 
+      const pendingPriceCount = intakes.filter(i => i.pricePending === true || i.paymentStatus === 'price_pending' || (i.items || []).some(it => it.pricePending === true)).length;
+
       const elFarmersCount = document.getElementById('farmerCard_totalCount');
       const elTodayIntake = document.getElementById('farmerCard_todayIntake');
       const elPendingPayables = document.getElementById('farmerCard_pendingPayables');
@@ -174,6 +176,24 @@ const FarmerManager = {
       if (elTodayIntake) elTodayIntake.innerHTML = `${todayIntakeWeight.toFixed(1)} <span class="text-xs font-normal text-slate-400">kg</span> &bull; <span class="text-sm font-bold text-sky-400">${formatLKR(todayIntakeValue)}</span>`;
       if (elPendingPayables) elPendingPayables.textContent = formatLKR(totalOutstanding);
       if (elTodayPaid) elTodayPaid.textContent = formatLKR(todayPaidOut);
+
+      ['farmerPendingPriceBadge', 'farmerHistoryPendingBadge'].forEach(id => {
+        const badge = document.getElementById(id);
+        if (!badge) return;
+        if (pendingPriceCount > 0) {
+          badge.textContent = pendingPriceCount;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      });
+
+      if (window.CollectionApp && typeof CollectionApp.renderFarmerBadges === 'function') {
+        CollectionApp.renderFarmerBadges().catch(() => {});
+      }
+      if (window.DashboardManager && typeof DashboardManager.updateCollectionAppBadges === 'function') {
+        DashboardManager.updateCollectionAppBadges().catch(() => {});
+      }
     } catch (e) {
       console.warn('[FarmerManager] Error rendering summary cards:', e);
     }
@@ -799,7 +819,9 @@ const FarmerManager = {
     }
 
     const weightKg = parseFloat(weightInput?.value) || 0;
-    const unitPrice = parseFloat(priceInput?.value) || 0;
+    const rawPriceStr = (priceInput?.value || '').trim();
+    const unitPrice = rawPriceStr !== '' ? (parseFloat(rawPriceStr) || 0) : 0;
+    const isPricePending = rawPriceStr === '' || unitPrice <= 0;
     const retailPrice = parseFloat(retailPriceInput?.value) || null;
     const wholesalePrice = parseFloat(wholesalePriceInput?.value) || null;
 
@@ -810,19 +832,20 @@ const FarmerManager = {
     }
 
     if (unitPrice < 0) {
-      alert('කරුණාකර කිලෝවක මිල (Price per KG) ඇතුළත් කරන්න.');
+      alert('කරුණාකර වලංගු මිලක් (Price per KG) ඇතුළත් කරන්න.');
       if (priceInput) priceInput.focus();
       return;
     }
 
-    const lineTotal = weightKg * unitPrice;
+    const lineTotal = isPricePending ? 0 : (weightKg * unitPrice);
 
     this.activeIntakeItems.push({
       productId: prodId,
       name: prodName,
       weightKg: Math.round(weightKg * 100) / 100,
-      unitPrice: Math.round(unitPrice * 100) / 100,
+      unitPrice: isPricePending ? 0 : Math.round(unitPrice * 100) / 100,
       lineTotal: Math.round(lineTotal * 100) / 100,
+      pricePending: isPricePending,
       retailPrice: retailPrice !== null ? Math.round(retailPrice * 100) / 100 : null,
       wholesalePrice: wholesalePrice !== null ? Math.round(wholesalePrice * 100) / 100 : null
     });
@@ -868,22 +891,29 @@ const FarmerManager = {
 
     let totalWeight = 0;
     let grandTotal = 0;
+    let anyPending = false;
 
     tbody.innerHTML = this.activeIntakeItems.map((item, idx) => {
       totalWeight += item.weightKg;
       grandTotal += item.lineTotal;
+      if (item.pricePending) anyPending = true;
 
       return `
         <tr class="border-b border-slate-800 text-xs hover:bg-slate-800/40 transition">
+          <td class="p-3 font-semibold text-slate-100">${idx + 1}</td>
           <td class="p-3 font-semibold text-slate-100 flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span class="w-2 h-2 rounded-full ${item.pricePending ? 'bg-amber-400' : 'bg-emerald-400'}"></span>
             <div>
               <div class="font-bold text-slate-100">${item.name}</div>
             </div>
           </td>
-          <td class="p-3 font-mono font-bold text-sky-400 text-center">${item.weightKg.toFixed(2)} kg</td>
-          <td class="p-3 font-mono text-slate-300 text-right">${formatLKR(item.unitPrice)}</td>
-          <td class="p-3 font-mono font-bold text-emerald-400 text-right">${formatLKR(item.lineTotal)}</td>
+          <td class="p-3 font-mono font-bold text-sky-400 text-right">${item.weightKg.toFixed(2)} kg</td>
+          <td class="p-3 font-mono text-slate-300 text-right">
+            ${item.pricePending ? `<span class="px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-700 text-[10px] font-sans font-bold">⏳ මිල පසුවට</span>` : formatLKR(item.unitPrice)}
+          </td>
+          <td class="p-3 font-mono font-bold ${item.pricePending ? 'text-amber-400' : 'text-emerald-400'} text-right">
+            ${item.pricePending ? '---' : formatLKR(item.lineTotal)}
+          </td>
           <td class="p-3 text-center">
             <button type="button" onclick="FarmerManager.removeIntakeItem(${idx})" class="p-1 text-rose-400 hover:text-rose-300 hover:bg-rose-950/60 rounded-lg transition" title="ඉවත් කරන්න (Remove)">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -894,7 +924,7 @@ const FarmerManager = {
     }).join('');
 
     if (totalWeightEl) totalWeightEl.textContent = `${totalWeight.toFixed(2)} kg`;
-    if (grandTotalEl) grandTotalEl.textContent = formatLKR(grandTotal);
+    if (grandTotalEl) grandTotalEl.textContent = anyPending ? `${formatLKR(grandTotal)} (මිල පසුවට)` : formatLKR(grandTotal);
     if (itemsCountEl) itemsCountEl.textContent = `${this.activeIntakeItems.length} Items`;
   },
 
@@ -993,21 +1023,28 @@ const FarmerManager = {
 
     let grandTotal = 0;
     let totalWeight = 0;
+    let hasPendingPrice = false;
     this.activeIntakeItems.forEach(i => {
-      grandTotal += i.lineTotal;
+      if (i.pricePending || !(Number(i.unitPrice) > 0)) {
+        hasPendingPrice = true;
+      } else {
+        grandTotal += i.lineTotal;
+      }
       totalWeight += i.weightKg;
     });
 
     let paidAmount = 0;
-    if (paymentMode === 'full_cash') {
-      paidAmount = grandTotal;
-    } else if (paymentMode === 'advance') {
-      const advInput = parseFloat(document.getElementById('farmerAdvanceAmountInput')?.value) || 0;
-      paidAmount = Math.min(grandTotal, advInput);
+    if (!hasPendingPrice) {
+      if (paymentMode === 'full_cash' || paymentMode === 'cash') {
+        paidAmount = grandTotal;
+      } else if (paymentMode === 'advance') {
+        const advInput = parseFloat(document.getElementById('farmerAdvanceAmountInput')?.value) || 0;
+        paidAmount = Math.min(grandTotal, advInput);
+      }
     }
 
-    const balanceAmount = Math.max(0, grandTotal - paidAmount);
-    const paymentStatus = balanceAmount === 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'unpaid');
+    const balanceAmount = hasPendingPrice ? 0 : Math.max(0, grandTotal - paidAmount);
+    const paymentStatus = hasPendingPrice ? 'price_pending' : (balanceAmount === 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'unpaid'));
 
     const currentUser = (window.AuthManager && AuthManager.currentUser) ? AuthManager.currentUser.username : 'cashier';
 
@@ -1025,7 +1062,8 @@ const FarmerManager = {
       paidAmount: Math.round(paidAmount * 100) / 100,
       balanceAmount: Math.round(balanceAmount * 100) / 100,
       paymentStatus,
-      paymentMode,
+      paymentMode: hasPendingPrice ? 'price_pending' : paymentMode,
+      pricePending: hasPendingPrice,
       stockUpdated: updateStock,
       notes,
       receivedBy: currentUser,
@@ -1034,23 +1072,26 @@ const FarmerManager = {
 
     const intakeId = await db.farmerIntakes.add(intakeRecord);
 
-    // 2. Update Farmer balance & totals
-    const farmer = await db.farmers.get(farmerId);
-    if (farmer) {
-      await db.farmers.update(farmerId, {
-        outstandingBalance: Math.round(((farmer.outstandingBalance || 0) + balanceAmount) * 100) / 100,
-        totalSupplied: Math.round(((farmer.totalSupplied || 0) + grandTotal) * 100) / 100,
-        totalPaid: Math.round(((farmer.totalPaid || 0) + paidAmount) * 100) / 100
-      });
+    // 2. Update Farmer balance & totals (only when priced!)
+    if (!hasPendingPrice) {
+      const farmer = await db.farmers.get(farmerId);
+      if (farmer) {
+        await db.farmers.update(farmerId, {
+          outstandingBalance: Math.round(((farmer.outstandingBalance || 0) + balanceAmount) * 100) / 100,
+          totalSupplied: Math.round(((farmer.totalSupplied || 0) + grandTotal) * 100) / 100,
+          totalPaid: Math.round(((farmer.totalPaid || 0) + paidAmount) * 100) / 100
+        });
+      }
     }
 
-    // 3. Update Supermarket Inventory Stock if enabled
+    // 3. Update Supermarket Inventory Stock if enabled (do NOT overwrite costPrice with 0 when pending!)
     if (updateStock) {
       for (const item of this.activeIntakeItems) {
-        // Build price updates — only override if user entered a value
-        const priceUpdates = {
-          costPrice: item.unitPrice
-        };
+        const hasValidPrice = !item.pricePending && Number(item.unitPrice) > 0;
+        const priceUpdates = {};
+        if (hasValidPrice) {
+          priceUpdates.costPrice = item.unitPrice;
+        }
         if (item.retailPrice && item.retailPrice > 0) {
           priceUpdates.sellingPrice = item.retailPrice;
           priceUpdates.markedPrice = item.retailPrice;
@@ -1085,13 +1126,13 @@ const FarmerManager = {
             });
           } else {
             // Auto create new fresh produce product
-            const autoRetail = item.retailPrice || Math.round(item.unitPrice * 1.25);
-            const autoWholesale = item.wholesalePrice || Math.round(item.unitPrice * 1.15);
+            const autoRetail = item.retailPrice || (hasValidPrice ? Math.round(item.unitPrice * 1.25) : 0);
+            const autoWholesale = item.wholesalePrice || (hasValidPrice ? Math.round(item.unitPrice * 1.15) : 0);
             await db.products.add({
               name: item.name,
               nameSi: item.name,
               category: 'Fresh Produce (එළවළු සහ පලතුරු)',
-              costPrice: item.unitPrice,
+              costPrice: hasValidPrice ? item.unitPrice : 0,
               markedPrice: 0,
               sellingPrice: autoRetail,
               wholesalePrice: autoWholesale,
@@ -1384,7 +1425,11 @@ const FarmerManager = {
     }
 
     if (this.historyFilterStatus !== 'all') {
-      intakes = intakes.filter(i => i.paymentStatus === this.historyFilterStatus);
+      if (this.historyFilterStatus === 'price_pending') {
+        intakes = intakes.filter(i => i.pricePending === true || i.paymentStatus === 'price_pending' || (i.items || []).some(it => it.pricePending === true));
+      } else {
+        intakes = intakes.filter(i => i.paymentStatus === this.historyFilterStatus);
+      }
     }
 
     if (intakes.length === 0) {
@@ -1394,8 +1439,11 @@ const FarmerManager = {
 
     tbody.innerHTML = intakes.map(i => {
       const itemsSummary = (i.items || []).map(it => `${it.name} (${it.weightKg}kg)`).join(', ');
+      const isPending = i.pricePending === true || i.paymentStatus === 'price_pending' || (i.items || []).some(it => it.pricePending === true);
 
-      const statusBadge = i.paymentStatus === 'paid'
+      const statusBadge = isPending
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-600">⏳ මිල පසුවට (PENDING)</span>`
+        : i.paymentStatus === 'paid'
         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">ගෙවා ඇත (PAID)</span>`
         : i.paymentStatus === 'partial'
         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-800">අර්ධ (PARTIAL)</span>`
@@ -1414,29 +1462,41 @@ const FarmerManager = {
           </td>
           <td class="p-3 min-w-[260px] max-w-sm">
             <div class="space-y-1">
-              ${(i.items || []).map(it => `
-                <div class="flex items-center justify-between gap-1 text-[11px] bg-slate-950/80 px-2 py-1 rounded border border-slate-800">
+              ${(i.items || []).map(it => {
+                const itPending = it.pricePending === true;
+                return `
+                <div class="flex items-center justify-between gap-1 text-[11px] bg-slate-950/80 px-2 py-1 rounded border ${itPending ? 'border-amber-700/70' : 'border-slate-800'}">
                   <span class="font-bold text-slate-100 truncate max-w-[110px]" title="${it.name}">🥕 ${it.name}</span>
-                  <span class="text-amber-300 font-mono font-bold whitespace-nowrap bg-amber-950/40 px-1 rounded">${it.weightKg || 0}kg &times; Rs. ${Number(it.unitPrice || 0).toFixed(2)}</span>
-                  <span class="font-bold text-emerald-400 font-mono whitespace-nowrap">= Rs. ${Number(it.lineTotal || ((it.weightKg || 0) * (it.unitPrice || 0))).toFixed(2)}</span>
+                  ${itPending
+                    ? `<span class="text-sky-400 font-mono font-bold whitespace-nowrap">${it.weightKg || 0}kg</span>
+                       <span class="px-1.5 py-0.5 bg-amber-950 text-amber-300 border border-amber-700 rounded text-[9px] font-sans font-bold">⏳ මිල පසුවට</span>`
+                    : `<span class="text-amber-300 font-mono font-bold whitespace-nowrap bg-amber-950/40 px-1 rounded">${it.weightKg || 0}kg &times; Rs. ${Number(it.unitPrice || 0).toFixed(2)}</span>
+                       <span class="font-bold text-emerald-400 font-mono whitespace-nowrap">= Rs. ${Number(it.lineTotal || ((it.weightKg || 0) * (it.unitPrice || 0))).toFixed(2)}</span>`
+                  }
                 </div>
-              `).join('')}
+              `;
+              }).join('')}
             </div>
             <div class="mt-1 flex items-center justify-between text-[10px] text-sky-400 font-mono font-bold px-1">
               <span>එකතුව (Total Weight):</span>
               <span>${i.totalWeight ? Number(i.totalWeight).toFixed(2) : '-'} kg</span>
             </div>
           </td>
-          <td class="p-3 text-right font-mono font-bold text-slate-100">${formatLKR(i.grandTotal)}</td>
+          <td class="p-3 text-right font-mono font-bold ${isPending ? 'text-amber-300' : 'text-slate-100'}">${isPending ? 'මිල නැත' : formatLKR(i.grandTotal)}</td>
           <td class="p-3 text-right font-mono font-bold ${Number(i.balanceAmount) > 0 ? 'text-amber-400' : 'text-slate-500'}">
             ${formatLKR(i.balanceAmount || 0)}
           </td>
           <td class="p-3 text-center">${statusBadge}</td>
           <td class="p-3 text-right space-x-1 whitespace-nowrap">
+            ${isPending ? `
+              <button type="button" onclick="FarmerManager.openSetPriceModal('${i.id}')" class="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black transition cursor-pointer shadow-sm" title="මිල යොදන්න / සංස්කරණය (Set Price)">
+                💰 මිල දමන්න
+              </button>
+            ` : ''}
             <button type="button" onclick="FarmerManager.viewIntakeSlipDetails('${i.id}')" class="p-1.5 bg-sky-950/80 hover:bg-sky-900 border border-sky-800 text-sky-300 rounded-lg transition cursor-pointer" title="සම්පූර්ණ විස්තරය බැලීම (View Details)">
               👁️
             </button>
-            ${Number(i.balanceAmount) > 0 ? `
+            ${!isPending && Number(i.balanceAmount) > 0 ? `
               <button type="button" onclick="FarmerManager.openPaymentModal(${i.farmerId}, '${i.id}')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition cursor-pointer" title="මුදල් ගෙවන්න">
                 ගෙවීම
               </button>
@@ -1937,12 +1997,13 @@ const FarmerManager = {
     const address = await getSetting('store_address', '');
     const thermalWidth = await getSetting('thermal_width', '80mm');
 
+    const isSlipPending = intake.pricePending === true || intake.paymentStatus === 'price_pending' || (intake.items || []).some(it => it.pricePending === true);
     const itemsHtml = (intake.items || []).map(i => `
       <tr style="border-bottom: 1px dashed #ccc;">
         <td style="padding: 3px 0; text-align: left; font-weight: 600;">${i.name}</td>
         <td style="padding: 3px 0; text-align: center; font-weight: 700;">${Number(i.weightKg || 0).toFixed(2)}kg</td>
-        <td style="padding: 3px 0; text-align: right;">${formatLKR(i.unitPrice)}</td>
-        <td style="padding: 3px 0; text-align: right; font-weight: bold;">${formatLKR(i.lineTotal)}</td>
+        <td style="padding: 3px 0; text-align: right;">${i.pricePending ? 'Pending' : formatLKR(i.unitPrice)}</td>
+        <td style="padding: 3px 0; text-align: right; font-weight: bold;">${i.pricePending ? 'Pending' : formatLKR(i.lineTotal)}</td>
       </tr>
     `).join('');
 
@@ -1954,8 +2015,8 @@ const FarmerManager = {
         ${phone ? `<div style="font-size: 10px; font-weight: bold;">Tel: ${phone}</div>` : ''}
         
         <div style="border-top: 1.5px dashed #000; border-bottom: 1.5px dashed #000; margin: 6px 0; padding: 4px 0; font-weight: 900; font-size: 12px;">
-          FARMER PRODUCE INTAKE SLIP<br>
-          <span style="font-size: 10px; font-weight: bold;">(එළවළු බාරගැනීමේ රිසිට්පත)</span>
+          FARMER PRODUCE INTAKE SLIP${isSlipPending ? ' (PRICE PENDING)' : ''}<br>
+          <span style="font-size: 10px; font-weight: bold;">(එළවළු බාරගැනීමේ රිසිට්පත)${intake.source === 'mobile_collection' ? ' [Mobile]' : ''}</span>
         </div>
 
         <div style="text-align: left; font-size: 10.5px; margin-bottom: 6px; line-height: 1.4;">
@@ -2474,6 +2535,206 @@ FarmerManager.onVegSearchInput = function(query) {
 };
 FarmerManager.onVegSearchKeydown = function(event) {
   return FarmerManager.onVegetableSearchKeydown(event);
+};
+
+// ── Pending Price Assignment (Shared for Desktop & Mobile Collection App) ──
+FarmerManager.openSetPriceModal = async function(intakeId) {
+  let intake = await db.farmerIntakes.get(intakeId);
+  if (!intake && !isNaN(Number(intakeId))) intake = await db.farmerIntakes.get(Number(intakeId));
+  if (!intake) {
+    const all = await db.farmerIntakes.toArray();
+    intake = all.find(x => String(x.id) === String(intakeId));
+  }
+  if (!intake) {
+    alert('Intake slip not found.');
+    return;
+  }
+
+  this._activeSetPriceIntake = intake;
+  const modal = document.getElementById('farmerSetPriceModal');
+  if (!modal) return;
+
+  const slipEl = document.getElementById('setPriceSlipNo');
+  const farmerEl = document.getElementById('setPriceFarmerName');
+  const dateEl = document.getElementById('setPriceDate');
+  const listEl = document.getElementById('setPriceItemsContainer');
+
+  if (slipEl) slipEl.textContent = intake.slipNo || '---';
+  if (farmerEl) farmerEl.textContent = `${intake.farmerName || ''}${intake.farmerPhone ? ' • ' + intake.farmerPhone : ''}`;
+  if (dateEl) dateEl.textContent = `${intake.date || ''} ${intake.time || ''}`;
+
+  if (listEl) {
+    listEl.innerHTML = (intake.items || []).map((it, idx) => `
+      <div class="p-3 bg-slate-950 border border-slate-800 rounded-2xl space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-extrabold text-sm text-slate-100 truncate">🥕 ${it.name}</div>
+          <span class="px-2 py-0.5 bg-sky-950 text-sky-300 border border-sky-800 rounded-lg font-mono text-xs font-black shrink-0">${Number(it.weightKg || 0).toFixed(2)} kg</span>
+        </div>
+        <div class="grid grid-cols-12 gap-2 items-center">
+          <div class="col-span-7">
+            <label class="block text-[10px] font-bold text-amber-300 mb-0.5">මිල / KG (Buying Price) *</label>
+            <div class="relative">
+              <span class="absolute left-2.5 top-2.5 text-slate-400 text-xs font-bold">Rs.</span>
+              <input type="number" step="any" min="0.01" required
+                     data-setprice-idx="${idx}" data-setprice-weight="${Number(it.weightKg || 0)}"
+                     value="${!it.pricePending && Number(it.unitPrice) > 0 ? Number(it.unitPrice) : ''}"
+                     oninput="FarmerManager.updateSetPriceTotals()"
+                     placeholder="කිලෝවක මිල"
+                     class="setprice-unit-input w-full pl-9 pr-2.5 py-2 bg-slate-900 border border-amber-600/70 focus:border-amber-400 rounded-xl text-sm font-mono font-black text-white focus:outline-none" />
+            </div>
+          </div>
+          <div class="col-span-5 text-right pt-4">
+            <div class="text-[10px] text-slate-400">එකතුව</div>
+            <div id="setPriceLineTotal_${idx}" class="text-sm font-mono font-black text-emerald-400">Rs. 0.00</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-0.5">
+          <div>
+            <label class="block text-[9px] text-slate-400 mb-0.5">සිල්ලර මිල (Retail - optional)</label>
+            <input type="number" step="any" min="0" data-setretail-idx="${idx}"
+                   value="${it.retailPrice ? Number(it.retailPrice) : ''}" placeholder="Optional"
+                   class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-slate-200" />
+          </div>
+          <div>
+            <label class="block text-[9px] text-slate-400 mb-0.5">තොග මිල (Wholesale - optional)</label>
+            <input type="number" step="any" min="0" data-setwholesale-idx="${idx}"
+                   value="${it.wholesalePrice ? Number(it.wholesalePrice) : ''}" placeholder="Optional"
+                   class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-slate-200" />
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  this.updateSetPriceTotals();
+  modal.classList.remove('hidden');
+  setTimeout(() => {
+    const first = modal.querySelector('.setprice-unit-input');
+    if (first) { first.focus(); first.select(); }
+  }, 80);
+};
+
+FarmerManager.updateSetPriceTotals = function() {
+  let grand = 0;
+  document.querySelectorAll('.setprice-unit-input').forEach(inp => {
+    const idx = inp.getAttribute('data-setprice-idx');
+    const w = parseFloat(inp.getAttribute('data-setprice-weight')) || 0;
+    const p = parseFloat(inp.value) || 0;
+    const line = Math.round(w * p * 100) / 100;
+    grand += line;
+    const lineEl = document.getElementById(`setPriceLineTotal_${idx}`);
+    if (lineEl) lineEl.textContent = formatLKR(line);
+  });
+  const grandEl = document.getElementById('setPriceGrandTotal');
+  if (grandEl) grandEl.textContent = formatLKR(grand);
+};
+
+FarmerManager.saveSetPrices = async function(event) {
+  if (event) event.preventDefault();
+  const intake = this._activeSetPriceIntake;
+  if (!intake) return;
+
+  const unitInputs = Array.from(document.querySelectorAll('.setprice-unit-input'));
+  const updatedItems = (intake.items || []).map(it => ({ ...it }));
+  let grandTotal = 0;
+
+  for (const inp of unitInputs) {
+    const idx = parseInt(inp.getAttribute('data-setprice-idx'), 10);
+    const unitPrice = parseFloat(inp.value) || 0;
+    if (unitPrice <= 0) {
+      alert(`කරුණාකර "${updatedItems[idx]?.name || 'Item'}" සඳහා වලංගු මිලක් ඇතුළත් කරන්න.`);
+      inp.focus();
+      return;
+    }
+    const retailInp = document.querySelector(`[data-setretail-idx="${idx}"]`);
+    const wholesaleInp = document.querySelector(`[data-setwholesale-idx="${idx}"]`);
+    const retailVal = retailInp && retailInp.value.trim() !== '' ? (parseFloat(retailInp.value) || null) : updatedItems[idx].retailPrice;
+    const wholesaleVal = wholesaleInp && wholesaleInp.value.trim() !== '' ? (parseFloat(wholesaleInp.value) || null) : updatedItems[idx].wholesalePrice;
+
+    const w = Number(updatedItems[idx].weightKg || 0);
+    const lineTotal = Math.round(w * unitPrice * 100) / 100;
+    updatedItems[idx].unitPrice = Math.round(unitPrice * 100) / 100;
+    updatedItems[idx].lineTotal = lineTotal;
+    updatedItems[idx].pricePending = false;
+    updatedItems[idx].retailPrice = retailVal !== null && retailVal !== undefined ? Math.round(retailVal * 100) / 100 : null;
+    updatedItems[idx].wholesalePrice = wholesaleVal !== null && wholesaleVal !== undefined ? Math.round(wholesaleVal * 100) / 100 : null;
+    grandTotal += lineTotal;
+  }
+
+  grandTotal = Math.round(grandTotal * 100) / 100;
+  const oldGrand = Number(intake.grandTotal || 0);
+  const oldBal = Number(intake.balanceAmount || 0);
+  const wasFullyPending = intake.paymentStatus === 'price_pending' && oldGrand === 0;
+  const paidAmt = Number(intake.paidAmount || 0);
+  const newBal = Math.max(0, Math.round((grandTotal - paidAmt) * 100) / 100);
+  const newStatus = newBal === 0 ? 'paid' : (paidAmt > 0 ? 'partial' : 'unpaid');
+  const currentUser = (window.AuthManager && AuthManager.currentUser) ? AuthManager.currentUser.username : 'staff';
+
+  await db.farmerIntakes.update(intake.id, {
+    items: updatedItems,
+    grandTotal,
+    balanceAmount: newBal,
+    paymentStatus: newStatus,
+    pricePending: false,
+    paymentMode: intake.paymentMode === 'price_pending' ? 'credit' : (intake.paymentMode || 'credit'),
+    pricedAt: new Date().toISOString(),
+    pricedBy: currentUser
+  });
+
+  // Update Farmer balance by EXACT delta (avoid double-counting)
+  const deltaBal = Math.round((newBal - (wasFullyPending ? 0 : oldBal)) * 100) / 100;
+  const deltaSupplied = Math.round((grandTotal - (wasFullyPending ? 0 : oldGrand)) * 100) / 100;
+
+  let farmer = await db.farmers.get(intake.farmerId);
+  if (!farmer && !isNaN(Number(intake.farmerId))) farmer = await db.farmers.get(Number(intake.farmerId));
+  if (farmer) {
+    await db.farmers.update(farmer.id, {
+      outstandingBalance: Math.max(0, Math.round(((Number(farmer.outstandingBalance) || 0) + deltaBal) * 100) / 100),
+      totalSupplied: Math.max(0, Math.round(((Number(farmer.totalSupplied) || 0) + deltaSupplied) * 100) / 100)
+    });
+  }
+
+  // Update linked products' cost/retail/wholesale prices WITHOUT re-adding stock weight!
+  const allProds = await db.products.toArray();
+  for (const it of updatedItems) {
+    let prod = null;
+    if (it.productId) {
+      prod = allProds.find(p => String(p.id) === String(it.productId));
+    }
+    if (!prod) {
+      const clean = (it.name || '').trim().toLowerCase();
+      prod = allProds.find(p => (p.name || '').trim().toLowerCase() === clean || (p.nameSi || '').trim().toLowerCase() === clean);
+    }
+    if (prod) {
+      const pUpdates = { costPrice: it.unitPrice };
+      if (it.retailPrice && it.retailPrice > 0) {
+        pUpdates.sellingPrice = it.retailPrice;
+        pUpdates.markedPrice = it.retailPrice;
+      }
+      if (it.wholesalePrice && it.wholesalePrice > 0) {
+        pUpdates.wholesalePrice = it.wholesalePrice;
+      }
+      await db.products.update(prod.id, pUpdates);
+    }
+  }
+
+  document.getElementById('farmerSetPriceModal')?.classList.add('hidden');
+  this._activeSetPriceIntake = null;
+
+  if (window.SoundManager) { try { SoundManager.playSuccessChime(); } catch (e) {} }
+  if (window.CollectionApp && typeof CollectionApp.showToast === 'function' && !document.getElementById('collectionShell')?.classList.contains('hidden')) {
+    CollectionApp.showToast(`✅ මිල යාවත්කාලීන විය! මුළු මුදල: ${formatLKR(grandTotal)}`);
+  } else {
+    alert(`✅ මිල සාර්ථකව සුරකින ලදී!\nගොවියා: ${intake.farmerName}\nමුළු වටිනාකම: ${formatLKR(grandTotal)}`);
+  }
+
+  await this.renderAll();
+  if (window.CollectionApp) {
+    await CollectionApp.renderPendingIntakes().catch(() => {});
+    await CollectionApp.renderFarmerBadges().catch(() => {});
+  }
+  if (window.InventoryManager) InventoryManager.renderInventoryTable().catch(() => {});
+  if (window.POSManager) POSManager.renderProductGrid().catch(() => {});
 };
 
 window.FarmerManager = FarmerManager;

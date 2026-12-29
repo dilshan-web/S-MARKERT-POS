@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v3.9.7-manual-sms-only';
+﻿const CACHE_NAME = 'lankapos-v4.1.2-full-history-mobile-sms';
 
 // Core essential static assets
 const CORE_ASSETS = [
@@ -15,6 +15,7 @@ const CORE_ASSETS = [
   './customers.js',
   './suppliers.js',
   './farmers.js',
+  './collection.js',
   './schoolcredit.js',
   './dashboard.js',
   './reports.js',

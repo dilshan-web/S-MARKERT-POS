@@ -43,6 +43,7 @@ const I18n = {
       // Header & Auth
       appName: 'LANKA MEGA POS',
       appSubname: '100% Offline Supermarket System • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'LANKA MEGA SUPERMARKET',
       loginTagline: 'Supermarket POS & Inventory System',
       loginSubtitle: 'Login with Username & Password',
@@ -339,6 +340,7 @@ const I18n = {
       // Header & Auth
       appName: 'ලංකා මෙගා POS',
       appSubname: '100% නොබැඳි සුපිරි වෙළඳසැල් පද්ධතිය • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'ලංකා මෙගා සුපිරි වෙළඳසැල',
       loginTagline: 'සුපිරි වෙළඳසැල් POS සහ තොග පද්ධතිය',
       loginSubtitle: 'පරිශීලක නම සහ මුරපදය මඟින් ඇතුල් වන්න',
@@ -635,6 +637,7 @@ const I18n = {
       // Header & Auth
       appName: 'LANKA MEGA POS (ලංකා මෙගා)',
       appSubname: '100% Offline Supermarket System • LKR',
+      loginWelcome: 'Welcome',
       loginSupermarket: 'LANKA MEGA SUPERMARKET (ලංකා මෙගා)',
       loginTagline: 'Supermarket POS & Inventory (තොග පද්ධතිය)',
       loginSubtitle: 'Username & Password / පරිශීලක පිවිසුම',

@@ -195,6 +195,26 @@ const AuthManager = {
           allowDiscount: false, allowReturns: false, allowDelete: false,
           allowStockAdjustment: false
         }
+      },
+      {
+        id: 5,
+        username: 'collection',
+        aliases: ['collection', 'collector'],
+        passwords: ['collection123', '7777'],
+        pins: ['7777'],
+        fullName: 'Collection Officer (ණය එකතු කිරීම)',
+        role: 'collector',
+        pin: '7777',
+        active: 1,
+        adminId: 1,
+        permissions: {
+          dashboard: false, pos: false, inventory: false, grn: false,
+          customers: true, credit: true, suppliers: false, farmers: true, collection: true, expenses: false,
+          shifts: false, reports: false, settings: false, users: false,
+          allowCreditEdit: false, allowCreditDelete: false, allowPriceEdit: false,
+          allowDiscount: false, allowReturns: false, allowDelete: false,
+          allowStockAdjustment: false
+        }
       }
     ];
 
@@ -270,6 +290,9 @@ const AuthManager = {
           } else if (matchedUser.role === 'cashier') {
             const cashAccepted = ['cashier', 'cashier123', '1234'];
             if (cashAccepted.includes(p.toLowerCase())) isValidPassword = true;
+          } else if (matchedUser.role === 'collector') {
+            // Strictly honor custom password/PIN set in User Management
+            if (!dbPass && p === 'collection123') isValidPassword = true;
           } else if (!dbPass) {
             const defPass = matchedUser.role === 'admin' ? 'admin' : matchedUser.role === 'manager' ? 'manager123' : 'cashier123';
             if (p === defPass) isValidPassword = true;
@@ -316,7 +339,7 @@ const AuthManager = {
     }
 
     // 3. SUBSCRIPTION VALIDITY & ACCESS CONTROL CHECK (Active ON/OFF, Date Range, Lifetime)
-    if (user.role === 'admin' || user.role === 'cashier' || user.role === 'manager') {
+    if (user.role === 'admin' || user.role === 'cashier' || user.role === 'manager' || user.role === 'collector') {
       let governingAdmin = user;
       if (user.role !== 'admin') {
         const adminId = user.adminId || 1;
@@ -365,12 +388,19 @@ const AuthManager = {
       appShell.style.display = 'flex';
     }
 
-    if (window.App && typeof window.App.switchTab === 'function') {
+    if (user.role === 'collector') {
+      const colShell = document.getElementById('collectionShell');
+      if (appShell) { appShell.classList.add('hidden'); appShell.style.display = 'none'; }
+      if (colShell) { colShell.classList.remove('hidden'); colShell.style.display = 'flex'; }
+      if (window.CollectionApp && typeof CollectionApp.init === 'function') {
+        try { await CollectionApp.init(); } catch (e) {}
+      }
+    } else if (window.App && typeof window.App.switchTab === 'function') {
       const landingTab = this.hasPermission('dashboard') ? 'dashboard' : 'pos';
       window.App.switchTab(landingTab);
     }
 
-    if (window.DashboardManager) {
+    if (user.role !== 'collector' && window.DashboardManager) {
       try { await DashboardManager.init(); } catch (e) {}
     }
 
@@ -439,6 +469,11 @@ const AuthManager = {
     if (this.currentUser.role === 'cashier') {
       const allowedForCashier = ['dashboard', 'pos', 'customers', 'credit', 'schoolcredit', 'shifts'];
       return allowedForCashier.includes(permKey);
+    }
+
+    if (this.currentUser.role === 'collector') {
+      const allowedForCollector = ['collection', 'customers', 'credit', 'farmers'];
+      return allowedForCollector.includes(permKey);
     }
 
     return true;
@@ -545,6 +580,7 @@ const AuthManager = {
     const headerUserRole = document.getElementById('headerUserRole');
 
     const ctrlShell = document.getElementById('controllerShell');
+    const colShell = document.getElementById('collectionShell');
 
     if (!this.currentUser) {
       if (lockScreen) {
@@ -559,6 +595,30 @@ const AuthManager = {
         ctrlShell.classList.add('hidden');
         ctrlShell.style.display = 'none';
       }
+      if (colShell) {
+        colShell.classList.add('hidden');
+        colShell.style.display = 'none';
+      }
+    } else if (this.currentUser.role === 'collector') {
+      if (lockScreen) {
+        lockScreen.classList.add('hidden');
+        lockScreen.style.display = 'none';
+      }
+      if (appShell) {
+        appShell.classList.add('hidden');
+        appShell.style.display = 'none';
+      }
+      if (ctrlShell) {
+        ctrlShell.classList.add('hidden');
+        ctrlShell.style.display = 'none';
+      }
+      if (colShell) {
+        colShell.classList.remove('hidden');
+        colShell.style.display = 'flex';
+      }
+      if (window.CollectionApp && typeof CollectionApp.init === 'function') {
+        CollectionApp.init().catch(() => {});
+      }
     } else if (this.currentUser.role === 'company_controller') {
       if (lockScreen) {
         lockScreen.classList.add('hidden');
@@ -567,6 +627,10 @@ const AuthManager = {
       if (appShell) {
         appShell.classList.add('hidden');
         appShell.style.display = 'none';
+      }
+      if (colShell) {
+        colShell.classList.add('hidden');
+        colShell.style.display = 'none';
       }
       if (ctrlShell) {
         ctrlShell.classList.remove('hidden');
@@ -583,6 +647,10 @@ const AuthManager = {
       if (ctrlShell) {
         ctrlShell.classList.add('hidden');
         ctrlShell.style.display = 'none';
+      }
+      if (colShell) {
+        colShell.classList.add('hidden');
+        colShell.style.display = 'none';
       }
       if (appShell) {
         appShell.classList.remove('hidden');
@@ -656,9 +724,10 @@ const AuthManager = {
             <span class="px-2 py-0.5 rounded text-xs font-bold ${
               u.role === 'admin' ? 'bg-purple-950 text-purple-300 border border-purple-800' :
               u.role === 'manager' ? 'bg-blue-950 text-blue-300 border border-blue-800' :
+              u.role === 'collector' ? 'bg-amber-950 text-amber-300 border border-amber-700' :
               'bg-emerald-950 text-emerald-300 border border-emerald-800'
             }">
-              ${u.role.toUpperCase()}
+              ${u.role === 'collector' ? 'COLLECTION' : u.role.toUpperCase()}
             </span>
           </td>
           <td class="p-3 max-w-[280px]">
@@ -729,6 +798,9 @@ const AuthManager = {
       } else if (role === 'manager') {
         const managerAllowed = ['dashboard', 'pos', 'inventory', 'grn', 'customers', 'credit', 'suppliers', 'farmers', 'expenses', 'shifts', 'reports', 'allowDiscount'];
         cb.checked = managerAllowed.includes(permKey);
+      } else if (role === 'collector') {
+        const collectorAllowed = ['customers', 'credit', 'farmers'];
+        cb.checked = collectorAllowed.includes(permKey);
       } else {
         const cashierAllowed = ['dashboard', 'pos', 'customers', 'credit', 'shifts'];
         cb.checked = cashierAllowed.includes(permKey);
