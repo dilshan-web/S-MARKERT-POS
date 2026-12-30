@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v4.1.7-kg-only-safe';
+﻿const CACHE_NAME = 'lankapos-v4.1.8-quick-weight-all-devices';
 
 // Core essential static assets
 const CORE_ASSETS = [

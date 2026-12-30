@@ -438,10 +438,10 @@ const POSManager = {
       }
     }
 
-    // Mobile Quick Weight Popup: for weighted items (kg/g/L/ml) on phone, pop up fast g/kg entry right away!
-    // Desktop/Laptop stays 100% unchanged.
+    // Quick Weight Popup (Laptop & Mobile): for weighted items (kg/g/L/ml), jump straight to fast kg/qty entry!
+    // Search -> Enter -> type kg -> Enter -> automatically returns cursor to Search box.
+    // Skipped automatically when an electronic scale already supplies the weight.
     if (
-      this.isMobileMode() &&
       !options.bypassQuickWeight &&
       !fromScale &&
       qtyToAdd === 1 &&
@@ -592,7 +592,7 @@ const POSManager = {
         input.focus();
         if (input.value) input.select();
       }
-    }, 60);
+    }, 30);
   },
 
   async openQuickWeightModalForProductId(productId) {
