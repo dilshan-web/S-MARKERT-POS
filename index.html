@@ -6438,8 +6438,8 @@ html.light #quickWeightProductName {
       <!-- Unit Mode Toggle + Numeric Input -->
       <div class="mt-3 space-y-2">
         <div class="flex items-center gap-2">
-          <div id="quickWeightUnitToggle" class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-700 shrink-0">
-            <button type="button" id="qwUnitBtnA" onclick="POSManager.setQuickWeightInputUnit('g')" class="px-3 py-2 rounded-lg text-xs font-black transition bg-sky-600 text-white shadow">g</button>
+          <div id="quickWeightUnitToggle" class="hidden flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-700 shrink-0">
+            <button type="button" id="qwUnitBtnA" onclick="POSManager.setQuickWeightInputUnit('kg')" class="px-3 py-2 rounded-lg text-xs font-black transition bg-sky-600 text-white shadow">kg</button>
             <button type="button" id="qwUnitBtnB" onclick="POSManager.setQuickWeightInputUnit('kg')" class="px-3 py-2 rounded-lg text-xs font-black transition text-slate-400 hover:text-slate-200">kg</button>
           </div>
           <div class="relative flex-1 min-w-0">
@@ -6450,11 +6450,11 @@ html.light #quickWeightProductName {
                    step="any"
                    min="0"
                    autocomplete="off"
-                   placeholder="250"
+                   placeholder="0.5"
                    oninput="POSManager.updateQuickWeightPreview()"
                    onkeydown="POSManager.handleQuickWeightKeydown(event)"
-                   class="w-full pr-11 pl-3 py-2 bg-slate-950 border-2 border-sky-500 rounded-xl text-white font-mono font-black text-2xl text-right focus:outline-none focus:border-emerald-400 transition" />
-            <span id="quickWeightInputSuffix" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-black text-sky-400 font-mono pointer-events-none">g</span>
+                   class="w-full pr-12 pl-3 py-2 bg-slate-950 border-2 border-sky-500 rounded-xl text-white font-mono font-black text-2xl text-right focus:outline-none focus:border-emerald-400 transition" />
+            <span id="quickWeightInputSuffix" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-black text-sky-400 font-mono pointer-events-none">kg</span>
           </div>
         </div>
 

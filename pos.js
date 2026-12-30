@@ -515,11 +515,15 @@ const POSManager = {
     const existingIndex = this.cart.findIndex(item => item.productId === product.id);
     const existingItem = existingIndex > -1 ? this.cart[existingIndex] : null;
 
-    // Default input unit: 'g' for kg/g items, 'ml' for L/ml items, otherwise base unit
+    // Safety-first input unit: ALWAYS keep 'kg' for kg items (no 'g' toggle to avoid typing .500 as 0.5g loss!)
     let defaultInputUnit = baseUnitRaw;
-    if (baseUnitLower === 'kg' || baseUnitLower === 'g') {
+    if (baseUnitLower === 'kg') {
+      defaultInputUnit = 'kg';
+    } else if (baseUnitLower === 'g') {
       defaultInputUnit = 'g';
-    } else if (baseUnitLower === 'l' || baseUnitLower === 'ml') {
+    } else if (baseUnitLower === 'l') {
+      defaultInputUnit = 'L';
+    } else if (baseUnitLower === 'ml') {
       defaultInputUnit = 'ml';
     }
 
@@ -566,33 +570,9 @@ const POSManager = {
       if (presetHint) presetHint.textContent = '⚡ එක ටැප් එකෙන් එකතු කරන්න (1-Tap Add):';
     }
 
-    // Configure Unit Toggle Buttons
+    // Hide g/kg toggle so kg products are strictly kg-only (prevents .500 accidental loss in g mode)
     const toggleWrap = document.getElementById('quickWeightUnitToggle');
-    const btnA = document.getElementById('qwUnitBtnA');
-    const btnB = document.getElementById('qwUnitBtnB');
-    if (baseUnitLower === 'kg' || baseUnitLower === 'g') {
-      if (toggleWrap) toggleWrap.classList.remove('hidden');
-      if (btnA) {
-        btnA.textContent = 'g';
-        btnA.onclick = () => this.setQuickWeightInputUnit('g');
-      }
-      if (btnB) {
-        btnB.textContent = 'kg';
-        btnB.onclick = () => this.setQuickWeightInputUnit('kg');
-      }
-    } else if (baseUnitLower === 'l' || baseUnitLower === 'ml') {
-      if (toggleWrap) toggleWrap.classList.remove('hidden');
-      if (btnA) {
-        btnA.textContent = 'ml';
-        btnA.onclick = () => this.setQuickWeightInputUnit('ml');
-      }
-      if (btnB) {
-        btnB.textContent = 'L';
-        btnB.onclick = () => this.setQuickWeightInputUnit('L');
-      }
-    } else {
-      if (toggleWrap) toggleWrap.classList.add('hidden');
-    }
+    if (toggleWrap) toggleWrap.classList.add('hidden');
 
     // Clear input for instant typing (or pre-fill when editing non-weighted pcs from cart)
     const input = document.getElementById('quickWeightInput');

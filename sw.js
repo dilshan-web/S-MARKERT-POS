@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v4.1.6-sms-item-rates';
+﻿const CACHE_NAME = 'lankapos-v4.1.7-kg-only-safe';
 
 // Core essential static assets
 const CORE_ASSETS = [
