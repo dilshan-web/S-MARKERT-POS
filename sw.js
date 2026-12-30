@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'lankapos-v4.1.4-collection-sms-whatsapp';
+﻿const CACHE_NAME = 'lankapos-v4.1.6-sms-item-rates';
 
 // Core essential static assets
 const CORE_ASSETS = [

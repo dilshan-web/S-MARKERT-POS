@@ -19,6 +19,51 @@ const POSManager = {
   lastFilteredProducts: [],
   lastCompletedSale: null,
   mobileActiveSegment: 'products', // 'products' or 'cart'
+  quickWeightState: null,
+
+  isMobileMode() {
+    return window.innerWidth < 768 || document.body.classList.contains('force-mobile-mode');
+  },
+
+  isWeightedUnit(unit) {
+    const u = String(unit || '').trim().toLowerCase();
+    return u === 'kg' || u === 'g' || u === 'l' || u === 'ml';
+  },
+
+  roundQty(val) {
+    return Math.round((Number(val) || 0) * 1000) / 1000;
+  },
+
+  formatWeightShort(qty, unit) {
+    const q = this.roundQty(qty);
+    const u = String(unit || 'pcs').trim();
+    const ul = u.toLowerCase();
+    if (ul === 'kg') {
+      if (q > 0 && q < 1) {
+        return `${Math.round(q * 1000)}g`;
+      }
+      return `${q} kg`;
+    }
+    if (ul === 'g') {
+      if (q >= 1000) {
+        return `${this.roundQty(q / 1000)} kg`;
+      }
+      return `${q}g`;
+    }
+    if (ul === 'l') {
+      if (q > 0 && q < 1) {
+        return `${Math.round(q * 1000)}ml`;
+      }
+      return `${q} L`;
+    }
+    if (ul === 'ml') {
+      if (q >= 1000) {
+        return `${this.roundQty(q / 1000)} L`;
+      }
+      return `${q}ml`;
+    }
+    return `${q} ${u}`;
+  },
 
   async init() {
     this.taxRate = Number(await getSetting('tax_rate', 0)) || 0;
@@ -128,6 +173,9 @@ const POSManager = {
   // Focus and select cursor inside product search / barcode box
   focusSearchInput() {
     setTimeout(() => {
+      // On mobile while viewing the Cart tab, do not steal focus to the hidden search box
+      if (this.isMobileMode() && this.mobileActiveSegment === 'cart') return;
+
       const posTab = document.getElementById('tabView_pos');
       if (posTab && !posTab.classList.contains('hidden')) {
         const anyModalOpen = Array.from(document.querySelectorAll('.app-modal')).some(m => !m.classList.contains('hidden'));
@@ -239,8 +287,8 @@ const POSManager = {
       // If user has highlighted an item in the grid (via arrows or top match)
       if (this.highlightedGridIndex >= 0 && this.lastFilteredProducts && this.lastFilteredProducts[this.highlightedGridIndex]) {
         const selectedProd = this.lastFilteredProducts[this.highlightedGridIndex];
-        await this.addProduct(selectedProd, 1);
-        this.clearSearchInputAndRefocus();
+        const openedModal = await this.addProduct(selectedProd, 1, { fromSearch: true });
+        if (!openedModal) this.clearSearchInputAndRefocus();
         return;
       }
 
@@ -275,13 +323,13 @@ const POSManager = {
           (p.barcodes && p.barcodes.some(b => b.toLowerCase() === q))
         );
         if (exactInGrid) {
-          await this.addProduct(exactInGrid, 1);
-          this.clearSearchInputAndRefocus();
+          const openedModal = await this.addProduct(exactInGrid, 1, { fromSearch: true });
+          if (!openedModal) this.clearSearchInputAndRefocus();
           return;
         }
         // First matched product in filtered list
-        await this.addProduct(this.lastFilteredProducts[0], 1);
-        this.clearSearchInputAndRefocus();
+        const openedModal = await this.addProduct(this.lastFilteredProducts[0], 1, { fromSearch: true });
+        if (!openedModal) this.clearSearchInputAndRefocus();
         return;
       }
 
@@ -294,8 +342,8 @@ const POSManager = {
         .first();
 
       if (exactMatch) {
-        await this.addProduct(exactMatch, 1);
-        this.clearSearchInputAndRefocus();
+        const openedModal = await this.addProduct(exactMatch, 1, { fromSearch: true });
+        if (!openedModal) this.clearSearchInputAndRefocus();
         return;
       }
 
@@ -310,8 +358,8 @@ const POSManager = {
       );
 
       if (match) {
-        await this.addProduct(match, 1);
-        this.clearSearchInputAndRefocus();
+        const openedModal = await this.addProduct(match, 1, { fromSearch: true });
+        if (!openedModal) this.clearSearchInputAndRefocus();
       } else {
         SoundManager.playErrorBuzzer();
         alert(`භාණ්ඩය හමු නොවීය (Product "${query}" not found)`);
@@ -370,22 +418,39 @@ const POSManager = {
   },
 
   // Add product to cart (by product object or barcode lookup)
-  async addProduct(product, qtyToAdd = 1) {
-    if (!product) return;
+  async addProduct(product, qtyToAdd = 1, options = {}) {
+    if (!product) return false;
 
     // Automatic weight reading from Budry Electronic Scale (MFD-51)
+    let fromScale = false;
     if (qtyToAdd === 1 && window.ScaleManager && ScaleManager.isConnected) {
       const scaleWeight = ScaleManager.getWeightForProduct(product);
       if (scaleWeight && scaleWeight > 0) {
         qtyToAdd = scaleWeight;
+        fromScale = true;
       }
     }
 
-    if (product.currentStock <= 0) {
+    if (product.currentStock <= 0 && !options.skipStockConfirm) {
       if (!confirm(`Warning: "${product.name}" is currently OUT OF STOCK (${product.currentStock} ${product.unit}). Add anyway?`)) {
         this.focusSearchInput();
-        return;
+        return false;
       }
+    }
+
+    // Mobile Quick Weight Popup: for weighted items (kg/g/L/ml) on phone, pop up fast g/kg entry right away!
+    // Desktop/Laptop stays 100% unchanged.
+    if (
+      this.isMobileMode() &&
+      !options.bypassQuickWeight &&
+      !fromScale &&
+      qtyToAdd === 1 &&
+      this.isWeightedUnit(product.unit)
+    ) {
+      this.openQuickWeightModal(product, {
+        fromSearch: Boolean(options.fromSearch || (this.searchQuery && this.searchQuery.trim().length > 0))
+      });
+      return true;
     }
 
     const isWholesaleMode = this.pricingMode === 'wholesale';
@@ -395,7 +460,11 @@ const POSManager = {
     const existingIndex = this.cart.findIndex(item => item.productId === product.id);
 
     if (existingIndex > -1) {
-      this.cart[existingIndex].qty += qtyToAdd;
+      if (options.replaceQty) {
+        this.cart[existingIndex].qty = this.roundQty(qtyToAdd);
+      } else {
+        this.cart[existingIndex].qty = this.roundQty(this.cart[existingIndex].qty + qtyToAdd);
+      }
       this.recalculateItemTotal(this.cart[existingIndex]);
     } else {
       const newItem = {
@@ -410,7 +479,7 @@ const POSManager = {
         wholesalePrice: Number(product.wholesalePrice) || Number(product.sellingPrice) || 0,
         price: unitPrice,
         isWholesale: isWholesaleMode,
-        qty: qtyToAdd,
+        qty: this.roundQty(qtyToAdd),
         discount: 0,
         discountType: 'percent',
         itemDiscountAmount: 0,
@@ -422,7 +491,445 @@ const POSManager = {
 
     SoundManager.playScanBeep();
     this.renderCart();
-    this.focusSearchInput();
+    if (!options.skipRefocus) {
+      this.focusSearchInput();
+    }
+    return false;
+  },
+
+  // =========================================================================
+  // MOBILE QUICK WEIGHT / QTY POPUP ENGINE (Fast Vegetable Weighing on Phone)
+  // =========================================================================
+  openQuickWeightModal(product, options = {}) {
+    if (!product) return;
+    const modal = document.getElementById('quickWeightModal');
+    if (!modal) {
+      this.addProduct(product, 1, { bypassQuickWeight: true, skipStockConfirm: true });
+      return;
+    }
+
+    const baseUnitRaw = String(product.unit || 'pcs').trim();
+    const baseUnitLower = baseUnitRaw.toLowerCase();
+    const isWholesaleMode = this.pricingMode === 'wholesale';
+    const unitPrice = Number(isWholesaleMode ? (product.wholesalePrice || product.sellingPrice) : product.sellingPrice) || 0;
+    const existingIndex = this.cart.findIndex(item => item.productId === product.id);
+    const existingItem = existingIndex > -1 ? this.cart[existingIndex] : null;
+
+    // Default input unit: 'g' for kg/g items, 'ml' for L/ml items, otherwise base unit
+    let defaultInputUnit = baseUnitRaw;
+    if (baseUnitLower === 'kg' || baseUnitLower === 'g') {
+      defaultInputUnit = 'g';
+    } else if (baseUnitLower === 'l' || baseUnitLower === 'ml') {
+      defaultInputUnit = 'ml';
+    }
+
+    this.quickWeightState = {
+      product,
+      baseUnit: baseUnitRaw,
+      baseUnitLower,
+      inputUnit: defaultInputUnit,
+      unitPrice,
+      cartIndex: existingIndex,
+      fromSearch: Boolean(options.fromSearch),
+      fromCart: Boolean(options.fromCart)
+    };
+
+    // Populate Header
+    const nameEl = document.getElementById('quickWeightProductName');
+    const nameSiEl = document.getElementById('quickWeightProductNameSi');
+    const priceEl = document.getElementById('quickWeightUnitPrice');
+    if (nameEl) nameEl.textContent = product.name || 'Item';
+    if (nameSiEl) {
+      const si = product.nameSi && product.nameSi !== product.name ? product.nameSi : '';
+      nameSiEl.textContent = si;
+      nameSiEl.classList.toggle('hidden', !si);
+    }
+    if (priceEl) priceEl.textContent = `${formatLKR(unitPrice)} / ${baseUnitRaw}`;
+
+    // Existing Cart Banner & Action Buttons
+    const existingBanner = document.getElementById('quickWeightExistingBanner');
+    const existingQtyEl = document.getElementById('quickWeightExistingQty');
+    const addMoreBtn = document.getElementById('quickWeightAddMoreBtn');
+    const confirmLabel = document.getElementById('quickWeightConfirmLabel');
+    const presetHint = document.getElementById('quickWeightPresetHint');
+
+    if (existingItem) {
+      if (existingBanner) existingBanner.classList.remove('hidden');
+      if (existingQtyEl) existingQtyEl.textContent = this.formatWeightShort(existingItem.qty, existingItem.unit);
+      if (addMoreBtn) addMoreBtn.classList.remove('hidden');
+      if (confirmLabel) confirmLabel.textContent = 'යාවත්කාලීන (Update)';
+      if (presetHint) presetHint.textContent = '⚡ එක ටැප් එකෙන් වෙනස් කරන්න (Set Weight):';
+    } else {
+      if (existingBanner) existingBanner.classList.add('hidden');
+      if (addMoreBtn) addMoreBtn.classList.add('hidden');
+      if (confirmLabel) confirmLabel.textContent = 'එකතු කරන්න (Add)';
+      if (presetHint) presetHint.textContent = '⚡ එක ටැප් එකෙන් එකතු කරන්න (1-Tap Add):';
+    }
+
+    // Configure Unit Toggle Buttons
+    const toggleWrap = document.getElementById('quickWeightUnitToggle');
+    const btnA = document.getElementById('qwUnitBtnA');
+    const btnB = document.getElementById('qwUnitBtnB');
+    if (baseUnitLower === 'kg' || baseUnitLower === 'g') {
+      if (toggleWrap) toggleWrap.classList.remove('hidden');
+      if (btnA) {
+        btnA.textContent = 'g';
+        btnA.onclick = () => this.setQuickWeightInputUnit('g');
+      }
+      if (btnB) {
+        btnB.textContent = 'kg';
+        btnB.onclick = () => this.setQuickWeightInputUnit('kg');
+      }
+    } else if (baseUnitLower === 'l' || baseUnitLower === 'ml') {
+      if (toggleWrap) toggleWrap.classList.remove('hidden');
+      if (btnA) {
+        btnA.textContent = 'ml';
+        btnA.onclick = () => this.setQuickWeightInputUnit('ml');
+      }
+      if (btnB) {
+        btnB.textContent = 'L';
+        btnB.onclick = () => this.setQuickWeightInputUnit('L');
+      }
+    } else {
+      if (toggleWrap) toggleWrap.classList.add('hidden');
+    }
+
+    // Clear input for instant typing (or pre-fill when editing non-weighted pcs from cart)
+    const input = document.getElementById('quickWeightInput');
+    if (input) {
+      input.value = (options.fromCart && existingItem)
+        ? this.convertBaseQtyToInputUnit(existingItem.qty, baseUnitLower, defaultInputUnit)
+        : '';
+    }
+
+    this.setQuickWeightInputUnit(defaultInputUnit, true);
+    this.renderQuickWeightPresets();
+
+    modal.classList.remove('hidden');
+
+    setTimeout(() => {
+      if (input) {
+        input.focus();
+        if (input.value) input.select();
+      }
+    }, 60);
+  },
+
+  async openQuickWeightModalForProductId(productId) {
+    const product = await db.products.get(Number(productId));
+    if (product) {
+      this.openQuickWeightModal(product, { fromSearch: Boolean(this.searchQuery && this.searchQuery.trim().length > 0) });
+    }
+  },
+
+  openQuickWeightModalForCart(index) {
+    const item = this.cart[index];
+    if (!item) return;
+    const pseudoProduct = {
+      id: item.productId,
+      name: item.name,
+      nameSi: item.nameSi,
+      sku: item.sku,
+      unit: item.unit,
+      costPrice: item.costPrice,
+      markedPrice: item.markedPrice,
+      sellingPrice: item.retailPrice,
+      wholesalePrice: item.wholesalePrice,
+      currentStock: 99999
+    };
+    this.openQuickWeightModal(pseudoProduct, { fromCart: true });
+    // Keep price accurate if item price was edited inline
+    if (this.quickWeightState) {
+      this.quickWeightState.unitPrice = Number(item.price) || 0;
+      const priceEl = document.getElementById('quickWeightUnitPrice');
+      if (priceEl) priceEl.textContent = `${formatLKR(this.quickWeightState.unitPrice)} / ${item.unit}`;
+      this.updateQuickWeightPreview();
+    }
+  },
+
+  convertBaseQtyToInputUnit(baseQty, baseUnitLower, inputUnit) {
+    const q = Number(baseQty) || 0;
+    if (baseUnitLower === 'kg' && inputUnit === 'g') return Math.round(q * 1000);
+    if (baseUnitLower === 'g' && inputUnit === 'kg') return this.roundQty(q / 1000);
+    if (baseUnitLower === 'l' && inputUnit === 'ml') return Math.round(q * 1000);
+    if (baseUnitLower === 'ml' && inputUnit === 'L') return this.roundQty(q / 1000);
+    return this.roundQty(q);
+  },
+
+  convertInputToBaseQty(rawVal, baseUnitLower, inputUnit) {
+    const val = parseFloat(rawVal);
+    if (isNaN(val) || val <= 0) return 0;
+    if (baseUnitLower === 'kg' && inputUnit === 'g') return this.roundQty(val / 1000);
+    if (baseUnitLower === 'g' && inputUnit === 'kg') return this.roundQty(val * 1000);
+    if (baseUnitLower === 'l' && inputUnit === 'ml') return this.roundQty(val / 1000);
+    if (baseUnitLower === 'ml' && inputUnit === 'L') return this.roundQty(val * 1000);
+    return this.roundQty(val);
+  },
+
+  setQuickWeightInputUnit(mode, skipRefocus = false) {
+    if (!this.quickWeightState) return;
+    const prevUnit = this.quickWeightState.inputUnit;
+    const input = document.getElementById('quickWeightInput');
+
+    // Smartly convert current entered value when toggling g <-> kg or ml <-> L
+    if (!skipRefocus && input && input.value && prevUnit !== mode) {
+      const currentBase = this.convertInputToBaseQty(input.value, this.quickWeightState.baseUnitLower, prevUnit);
+      if (currentBase > 0) {
+        input.value = this.convertBaseQtyToInputUnit(currentBase, this.quickWeightState.baseUnitLower, mode);
+      }
+    }
+
+    this.quickWeightState.inputUnit = mode;
+
+    const btnA = document.getElementById('qwUnitBtnA');
+    const btnB = document.getElementById('qwUnitBtnB');
+    const suffix = document.getElementById('quickWeightInputSuffix');
+    const activeCls = 'px-3 py-2 rounded-lg text-xs font-black transition bg-sky-600 text-white shadow';
+    const inactiveCls = 'px-3 py-2 rounded-lg text-xs font-black transition text-slate-400 hover:text-slate-200';
+
+    if (btnA && btnB) {
+      const isA = btnA.textContent.trim() === mode;
+      btnA.className = isA ? activeCls : inactiveCls;
+      btnB.className = isA ? inactiveCls : activeCls;
+    }
+    if (suffix) suffix.textContent = mode;
+    if (input) {
+      if (mode === 'g' || mode === 'ml') input.placeholder = '250';
+      else if (mode === 'kg' || mode === 'L') input.placeholder = '0.5';
+      else input.placeholder = '1';
+      if (!skipRefocus) {
+        input.focus();
+        input.select();
+      }
+    }
+
+    this.updateQuickWeightPreview();
+  },
+
+  renderQuickWeightPresets() {
+    const grid = document.getElementById('quickWeightPresetsGrid');
+    if (!grid || !this.quickWeightState) return;
+    const ul = this.quickWeightState.baseUnitLower;
+
+    let presets = [];
+    if (ul === 'kg') {
+      presets = [
+        { label: '100g', baseQty: 0.1 },
+        { label: '200g', baseQty: 0.2 },
+        { label: '250g', baseQty: 0.25 },
+        { label: '500g', baseQty: 0.5 },
+        { label: '750g', baseQty: 0.75 },
+        { label: '1 kg', baseQty: 1 },
+        { label: '1.5 kg', baseQty: 1.5 },
+        { label: '2 kg', baseQty: 2 }
+      ];
+    } else if (ul === 'g') {
+      presets = [
+        { label: '50g', baseQty: 50 },
+        { label: '100g', baseQty: 100 },
+        { label: '200g', baseQty: 200 },
+        { label: '250g', baseQty: 250 },
+        { label: '500g', baseQty: 500 },
+        { label: '750g', baseQty: 750 },
+        { label: '1 kg', baseQty: 1000 },
+        { label: '1.5 kg', baseQty: 1500 }
+      ];
+    } else if (ul === 'l') {
+      presets = [
+        { label: '250ml', baseQty: 0.25 },
+        { label: '500ml', baseQty: 0.5 },
+        { label: '750ml', baseQty: 0.75 },
+        { label: '1 L', baseQty: 1 },
+        { label: '1.5 L', baseQty: 1.5 },
+        { label: '2 L', baseQty: 2 },
+        { label: '3 L', baseQty: 3 },
+        { label: '5 L', baseQty: 5 }
+      ];
+    } else if (ul === 'ml') {
+      presets = [
+        { label: '100ml', baseQty: 100 },
+        { label: '250ml', baseQty: 250 },
+        { label: '500ml', baseQty: 500 },
+        { label: '750ml', baseQty: 750 },
+        { label: '1 L', baseQty: 1000 },
+        { label: '1.5 L', baseQty: 1500 },
+        { label: '2 L', baseQty: 2000 },
+        { label: '5 L', baseQty: 5000 }
+      ];
+    } else {
+      presets = [
+        { label: '1', baseQty: 1 },
+        { label: '2', baseQty: 2 },
+        { label: '3', baseQty: 3 },
+        { label: '4', baseQty: 4 },
+        { label: '5', baseQty: 5 },
+        { label: '6', baseQty: 6 },
+        { label: '10', baseQty: 10 },
+        { label: '12', baseQty: 12 }
+      ];
+    }
+
+    grid.innerHTML = presets.map(p => `
+      <button type="button"
+              onclick="POSManager.applyQuickWeightPreset(${p.baseQty})"
+              class="py-2.5 px-1 bg-slate-800 hover:bg-sky-600 active:scale-95 active:bg-sky-500 border border-slate-700 hover:border-sky-400 text-slate-100 rounded-xl font-mono font-black text-xs transition shadow-sm cursor-pointer">
+        ${p.label}
+      </button>
+    `).join('');
+  },
+
+  updateQuickWeightPreview() {
+    if (!this.quickWeightState) return;
+    const input = document.getElementById('quickWeightInput');
+    const convEl = document.getElementById('quickWeightConversionText');
+    const totalEl = document.getElementById('quickWeightTotalPreview');
+
+    const { baseUnit, baseUnitLower, inputUnit, unitPrice } = this.quickWeightState;
+    const baseQty = this.convertInputToBaseQty(input ? input.value : '', baseUnitLower, inputUnit);
+    const estTotal = baseQty * unitPrice;
+
+    if (convEl) {
+      if (baseQty <= 0) {
+        convEl.textContent = `= 0 ${baseUnit}`;
+      } else if (baseUnitLower === 'kg') {
+        convEl.textContent = inputUnit === 'g'
+          ? `= ${baseQty} kg`
+          : `= ${Math.round(baseQty * 1000)} g`;
+      } else if (baseUnitLower === 'l') {
+        convEl.textContent = inputUnit === 'ml'
+          ? `= ${baseQty} L`
+          : `= ${Math.round(baseQty * 1000)} ml`;
+      } else {
+        convEl.textContent = `= ${baseQty} ${baseUnit}`;
+      }
+    }
+    if (totalEl) {
+      totalEl.textContent = formatLKR(estTotal);
+    }
+  },
+
+  async applyQuickWeightPreset(baseQty) {
+    if (!this.quickWeightState) return;
+    const st = this.quickWeightState;
+    const modal = document.getElementById('quickWeightModal');
+    if (modal) modal.classList.add('hidden');
+    this.quickWeightState = null;
+
+    if (st.cartIndex > -1 && this.cart[st.cartIndex]) {
+      this.cart[st.cartIndex].qty = this.roundQty(baseQty);
+      this.recalculateItemTotal(this.cart[st.cartIndex]);
+      SoundManager.playScanBeep();
+      this.renderCart();
+    } else {
+      await this.addProduct(st.product, this.roundQty(baseQty), {
+        bypassQuickWeight: true,
+        skipStockConfirm: true,
+        skipRefocus: true
+      });
+    }
+
+    if (st.fromSearch && !st.fromCart) {
+      this.clearSearchInputAndRefocus();
+    } else if (!st.fromCart) {
+      this.focusSearchInput();
+    }
+  },
+
+  async confirmQuickWeight(action = 'replace') {
+    if (!this.quickWeightState) return;
+    const input = document.getElementById('quickWeightInput');
+    const st = this.quickWeightState;
+    const baseQty = this.convertInputToBaseQty(input ? input.value : '', st.baseUnitLower, st.inputUnit);
+
+    if (baseQty <= 0) {
+      if (typeof SoundManager !== 'undefined' && SoundManager.playErrorBuzzer) {
+        SoundManager.playErrorBuzzer();
+      }
+      if (input) {
+        input.focus();
+        input.select();
+      }
+      return;
+    }
+
+    const modal = document.getElementById('quickWeightModal');
+    if (modal) modal.classList.add('hidden');
+    this.quickWeightState = null;
+
+    if (st.cartIndex > -1 && this.cart[st.cartIndex]) {
+      if (action === 'add') {
+        this.cart[st.cartIndex].qty = this.roundQty(this.cart[st.cartIndex].qty + baseQty);
+      } else {
+        this.cart[st.cartIndex].qty = this.roundQty(baseQty);
+      }
+      this.recalculateItemTotal(this.cart[st.cartIndex]);
+      SoundManager.playScanBeep();
+      this.renderCart();
+    } else {
+      await this.addProduct(st.product, baseQty, {
+        bypassQuickWeight: true,
+        skipStockConfirm: true,
+        skipRefocus: true
+      });
+    }
+
+    if (st.fromSearch && !st.fromCart) {
+      this.clearSearchInputAndRefocus();
+    } else if (!st.fromCart) {
+      this.focusSearchInput();
+    }
+  },
+
+  removeQuickWeightCartItem() {
+    if (!this.quickWeightState) return;
+    const st = this.quickWeightState;
+    const modal = document.getElementById('quickWeightModal');
+    if (modal) modal.classList.add('hidden');
+    this.quickWeightState = null;
+
+    if (st.cartIndex > -1 && this.cart[st.cartIndex]) {
+      this.removeItem(st.cartIndex);
+    }
+    if (!st.fromCart) {
+      this.focusSearchInput();
+    }
+  },
+
+  closeQuickWeightModal(refocusSearch = true) {
+    const modal = document.getElementById('quickWeightModal');
+    if (modal) modal.classList.add('hidden');
+    const st = this.quickWeightState;
+    this.quickWeightState = null;
+    if (refocusSearch && (!st || !st.fromCart)) {
+      this.focusSearchInput();
+    }
+  },
+
+  handleQuickWeightKeydown(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.confirmQuickWeight('replace');
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      this.closeQuickWeightModal(true);
+    }
+  },
+
+  updateProductGridCartBadges() {
+    const grid = document.getElementById('posProductGrid');
+    if (!grid) return;
+    const badges = grid.querySelectorAll('.pos-in-cart-badge');
+    badges.forEach(badge => {
+      const pid = Number(badge.getAttribute('data-product-id'));
+      const cartItem = this.cart.find(it => Number(it.productId) === pid);
+      if (cartItem) {
+        badge.textContent = `✓ ${this.formatWeightShort(cartItem.qty, cartItem.unit)}`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.textContent = '';
+        badge.classList.add('hidden');
+      }
+    });
   },
 
   // Scan or find by barcode string (supports product barcodes & invoice receipt barcodes)
@@ -704,22 +1211,30 @@ const POSManager = {
             <div class="text-[9px] font-mono font-bold ${profitColor}" title="Profit per line">P: ${profitLabel}</div>
           </td>
 
-          <!-- 3. Quantity Stepper -->
+          <!-- 3. Quantity Stepper (Desktop inline + Mobile Quick Weight Editor) -->
           <td class="p-1 sm:p-2 text-center align-middle whitespace-nowrap">
-            <div class="inline-flex items-center bg-slate-950 border border-slate-700 rounded-lg overflow-hidden shadow-inner">
-              <button onclick="POSManager.updateItemQty(${index}, ${item.qty - (item.unit === 'kg' ? 0.25 : 1)}); POSManager.focusSearchInput();" 
+            <!-- Desktop Stepper (unchanged) -->
+            <div class="pos-cart-qty-desktop hidden md:inline-flex items-center bg-slate-950 border border-slate-700 rounded-lg overflow-hidden shadow-inner">
+              <button onclick="POSManager.updateItemQty(${index}, ${this.roundQty(item.qty - (item.unit === 'kg' ? 0.25 : 1))}); POSManager.focusSearchInput();" 
                       class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm active:bg-slate-600 font-bold select-none" title="Decrease Qty">-</button>
               <input type="number" id="pos-qty-input-${index}" step="${item.unit === 'kg' ? '0.05' : '1'}" min="0.01" value="${item.qty}"
                      onchange="POSManager.updateItemQty(${index}, this.value); POSManager.focusSearchInput();"
                      onkeydown="if(event.key==='Enter'){ event.preventDefault(); POSManager.updateItemQty(${index}, this.value); POSManager.focusSearchInput(); }"
                      class="w-10 sm:w-12 text-center bg-transparent text-slate-100 font-mono text-xs py-1 font-bold focus:outline-none focus:bg-slate-800" title="Edit quantity and press Enter to return to search" />
-              <button onclick="POSManager.updateItemQty(${index}, ${item.qty + (item.unit === 'kg' ? 0.25 : 1)}); POSManager.focusSearchInput();" 
+              <button onclick="POSManager.updateItemQty(${index}, ${this.roundQty(item.qty + (item.unit === 'kg' ? 0.25 : 1))}); POSManager.focusSearchInput();" 
                       class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm active:bg-slate-600 font-bold select-none" title="Increase Qty">+</button>
             </div>
+            <!-- Mobile Thumb-Friendly Qty / Weight Button -->
+            <button type="button" onclick="POSManager.openQuickWeightModalForCart(${index})"
+                    class="pos-cart-qty-mobile md:hidden inline-flex items-center justify-center gap-1 px-2.5 py-2 bg-sky-950/90 active:scale-95 border border-sky-600/80 text-sky-200 rounded-xl font-mono font-black text-xs shadow-sm">
+              <span>${this.formatWeightShort(item.qty, item.unit)}</span>
+              <span class="text-[10px] text-sky-400">✎</span>
+            </button>
             <div class="flex items-center justify-center gap-1 mt-0.5">
-              <span class="text-[10px] text-slate-400 font-mono">${item.unit}</span>
+              <span class="pos-cart-qty-desktop hidden md:inline text-[10px] text-slate-400 font-mono">${item.unit}</span>
               ${(item.unit === 'kg' || item.unit === 'g') ? `
-                <button type="button" onclick="ScaleManager.applyWeightToCartIndex(${index})" class="px-1 py-0.2 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/80 text-emerald-300 rounded text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer" title="Budry Scale එකෙන් බර ලබාගන්න (Read Scale)">
+                <span class="pos-cart-qty-mobile md:hidden text-[9px] text-slate-400 font-mono">${this.roundQty(item.qty)} ${item.unit}</span>
+                <button type="button" onclick="ScaleManager.applyWeightToCartIndex(${index})" class="pos-cart-qty-desktop hidden md:flex px-1 py-0.2 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/80 text-emerald-300 rounded text-[9px] font-bold transition items-center gap-0.5 cursor-pointer" title="Budry Scale එකෙන් බර ලබාගන්න (Read Scale)">
                   <span>⚖️</span> <span>Scale</span>
                 </button>
               ` : ''}
@@ -770,6 +1285,7 @@ const POSManager = {
 
     this.renderCustomerWidget();
     this.updateMobileFloatingBar();
+    this.updateProductGridCartBadges();
   },
 
   renderCustomerWidget() {
@@ -1262,6 +1778,8 @@ const POSManager = {
       const isOut = p.currentStock <= 0;
       const wsPrice = p.wholesalePrice || p.sellingPrice;
       const isHighlighted = idx === this.highlightedGridIndex;
+      const cartItem = this.cart.find(it => Number(it.productId) === Number(p.id));
+      const cartBadgeText = cartItem ? `✓ ${this.formatWeightShort(cartItem.qty, cartItem.unit)}` : '';
 
       return `
         <div id="pos-grid-item-${idx}"
@@ -1292,7 +1810,16 @@ const POSManager = {
               ${p.name}
               ${p.nameSi && p.nameSi !== p.name ? `<span class="text-[10px] sm:text-[11px] text-sky-400 font-normal block mt-0.5 font-sans">(${p.nameSi})</span>` : ''}
             </h4>
-            <div class="text-[9px] sm:text-[10px] text-slate-400 font-mono mt-0.5">${p.sku}</div>
+            <div class="flex items-center justify-between gap-1 mt-1">
+              <div class="text-[9px] sm:text-[10px] text-slate-400 font-mono truncate">${p.sku}</div>
+              <button type="button"
+                      data-product-id="${p.id}"
+                      onclick="event.stopPropagation(); POSManager.openQuickWeightModalForProductId(${p.id})"
+                      class="pos-in-cart-badge shrink-0 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[10px] font-mono font-black px-1.5 py-0.5 rounded-full shadow border border-emerald-300/60 transition cursor-pointer ${
+                        cartItem ? '' : 'hidden'
+                      }"
+                      title="Tap to change qty / weight">${cartBadgeText}</button>
+            </div>
           </div>
           
           <!-- Price Box (Retail & Wholesale) -->
@@ -2584,6 +3111,7 @@ ${closeHtml}`);
         markedPrice: it.markedPrice || it.price,
         price: it.price,
         qty: it.qty,
+        discount: it.discount || 0,
         total: it.total
       }))
     };
@@ -2614,6 +3142,7 @@ ${closeHtml}`);
         markedPrice: it.markedPrice || it.price,
         price: it.price,
         qty: it.qty,
+        discount: it.discount || 0,
         total: it.total
       }))
     };

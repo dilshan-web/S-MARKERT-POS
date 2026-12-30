@@ -334,10 +334,20 @@ const SMSManager = {
     const items = Array.isArray(sale.items) ? sale.items : [];
     const itemLines = items.map((it, idx) => {
       const name = this.cleanText(it.name || it.productName) || 'Item';
-      const qty = Number(it.qty || 1);
+      const qtyRaw = Number(it.qty || 1);
+      const qty = Math.round(qtyRaw * 1000) / 1000;
       const unit = this.cleanText(it.unit) || '';
-      const total = Number(it.total || 0).toFixed(2);
-      return `${idx + 1}. ${name} (${qty}${unit ? ' ' + unit : ''}) = ${total}`;
+      const totalNum = Number(it.total || 0);
+      const discNum = Number(it.itemDiscountAmount ?? it.discount ?? 0);
+      const hasExplicitPrice = it.price !== undefined && it.price !== null && Number(it.price) > 0;
+      const unitPriceNum = hasExplicitPrice
+        ? Number(it.price)
+        : (qty > 0 ? (totalNum + discNum) / qty : totalNum);
+      const unitPrice = unitPriceNum.toFixed(2);
+      const total = totalNum.toFixed(2);
+      const qtyLabel = `${qty}${unit ? ' ' + unit : ''}`;
+      const discPart = discNum > 0 ? ` (-${discNum.toFixed(2)})` : '';
+      return `${idx + 1}. ${name} - ${qtyLabel} x ${unitPrice}${discPart} = ${total}`;
     });
 
     const billTotal = Number(sale.grandTotal || 0);
@@ -371,7 +381,7 @@ const SMSManager = {
       lines.push(`දිනය: ${dateStr}`);
       lines.push(`නම: ${custName}`);
       if (itemLines.length > 0) {
-        lines.push('භාණ්ඩ:');
+        lines.push('භාණ්ඩ (ප්‍රමාණය x මිල = මුළු ගණන):');
         lines.push(...itemLines);
       }
       if (Number(sale.totalDiscount || 0) > 0) {
@@ -421,7 +431,7 @@ const SMSManager = {
       lines.push(`Date: ${dateStr}`);
       lines.push(`Customer: ${custName}`);
       if (itemLines.length > 0) {
-        lines.push('Items:');
+        lines.push('Items (Qty x Rate = Total):');
         lines.push(...itemLines);
       }
       if (Number(sale.totalDiscount || 0) > 0) {

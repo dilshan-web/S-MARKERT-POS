@@ -276,6 +276,11 @@ input[type=number] {
   input, select, textarea {
     font-size: 16px !important;
   }
+
+  /* Keep Mobile Quick Weight numeric input large & readable */
+  #quickWeightInput {
+    font-size: 24px !important;
+  }
   
   /* Ensure main view has padding above bottom mobile navigation bar */
   #appShell main {
@@ -392,6 +397,12 @@ body.force-mobile-mode .mobile-floating-checkout {
   left: 10px;
   right: 10px;
   z-index: 40;
+}
+body.force-mobile-mode .pos-cart-qty-desktop {
+  display: none !important;
+}
+body.force-mobile-mode .pos-cart-qty-mobile {
+  display: inline-flex !important;
 }
 
 /* PC, Laptops & POS Terminals (>= 768px) - Full Desktop Supermarket UI */
@@ -831,5 +842,16 @@ html.light ::-webkit-scrollbar-thumb {
 html.light ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Mobile Quick Weight Modal Light Mode Contrast */
+html.light #quickWeightInput {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+html.light #quickWeightProductName {
+  color: #0f172a !important;
+}
+
 
 

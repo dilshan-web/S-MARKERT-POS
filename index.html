@@ -374,6 +374,11 @@ input[type=number] {
   input, select, textarea {
     font-size: 16px !important;
   }
+
+  /* Keep Mobile Quick Weight numeric input large & readable */
+  #quickWeightInput {
+    font-size: 24px !important;
+  }
   
   /* Ensure main view has padding above bottom mobile navigation bar */
   #appShell main {
@@ -490,6 +495,12 @@ body.force-mobile-mode .mobile-floating-checkout {
   left: 10px;
   right: 10px;
   z-index: 40;
+}
+body.force-mobile-mode .pos-cart-qty-desktop {
+  display: none !important;
+}
+body.force-mobile-mode .pos-cart-qty-mobile {
+  display: inline-flex !important;
 }
 
 /* PC, Laptops & POS Terminals (>= 768px) - Full Desktop Supermarket UI */
@@ -929,6 +940,17 @@ html.light ::-webkit-scrollbar-thumb {
 html.light ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Mobile Quick Weight Modal Light Mode Contrast */
+html.light #quickWeightInput {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+html.light #quickWeightProductName {
+  color: #0f172a !important;
+}
+
 
 
 
@@ -6384,6 +6406,85 @@ html.light ::-webkit-scrollbar-thumb:hover {
       </div>
     </div>
   </div>
+
+  <!-- ================================================================
+       MODAL: Mobile Quick Weight / Qty Entry (එළවළු බර / ප්‍රමාණය ඉක්මනින් දමන්න)
+       ================================================================ -->
+  <div id="quickWeightModal" class="app-modal fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-start pt-3 sm:pt-0 sm:items-center justify-center p-2.5 sm:p-4 hidden" onclick="if(event.target === this) POSManager.closeQuickWeightModal(true);">
+    <div class="w-full max-w-sm bg-slate-900 border border-sky-500/70 rounded-3xl p-4 shadow-2xl shadow-sky-950/50 animate-fade-in">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5">
+            <span class="text-base">⚖️</span>
+            <h3 id="quickWeightProductName" class="text-sm font-black text-white truncate">Product Name</h3>
+          </div>
+          <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5 text-[11px]">
+            <span id="quickWeightProductNameSi" class="text-sky-400 font-medium truncate"></span>
+            <span id="quickWeightUnitPrice" class="text-emerald-400 font-mono font-bold">Rs. 0.00 / kg</span>
+          </div>
+        </div>
+        <button type="button" onclick="POSManager.closeQuickWeightModal(true)" class="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xl font-bold leading-none shrink-0" aria-label="Close">&times;</button>
+      </div>
+
+      <!-- Existing Cart Status (shown only when item is already in cart) -->
+      <div id="quickWeightExistingBanner" class="hidden mt-2.5 px-3 py-1.5 bg-amber-950/60 border border-amber-700/70 rounded-xl flex items-center justify-between text-[11px]">
+        <span class="text-amber-300 font-bold">දැනට Cart එකේ: <strong id="quickWeightExistingQty" class="font-mono text-amber-200">0</strong></span>
+        <button type="button" id="quickWeightRemoveBtn" onclick="POSManager.removeQuickWeightCartItem()" class="text-rose-400 hover:text-rose-300 font-bold flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg hover:bg-rose-950/60 transition">
+          <span>🗑️</span> <span>ඉවත්</span>
+        </button>
+      </div>
+
+      <!-- Unit Mode Toggle + Numeric Input -->
+      <div class="mt-3 space-y-2">
+        <div class="flex items-center gap-2">
+          <div id="quickWeightUnitToggle" class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-700 shrink-0">
+            <button type="button" id="qwUnitBtnA" onclick="POSManager.setQuickWeightInputUnit('g')" class="px-3 py-2 rounded-lg text-xs font-black transition bg-sky-600 text-white shadow">g</button>
+            <button type="button" id="qwUnitBtnB" onclick="POSManager.setQuickWeightInputUnit('kg')" class="px-3 py-2 rounded-lg text-xs font-black transition text-slate-400 hover:text-slate-200">kg</button>
+          </div>
+          <div class="relative flex-1 min-w-0">
+            <input id="quickWeightInput"
+                   type="number"
+                   inputmode="decimal"
+                   enterkeyhint="done"
+                   step="any"
+                   min="0"
+                   autocomplete="off"
+                   placeholder="250"
+                   oninput="POSManager.updateQuickWeightPreview()"
+                   onkeydown="POSManager.handleQuickWeightKeydown(event)"
+                   class="w-full pr-11 pl-3 py-2 bg-slate-950 border-2 border-sky-500 rounded-xl text-white font-mono font-black text-2xl text-right focus:outline-none focus:border-emerald-400 transition" />
+            <span id="quickWeightInputSuffix" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-black text-sky-400 font-mono pointer-events-none">g</span>
+          </div>
+        </div>
+
+        <!-- Live Conversion & Price Preview -->
+        <div class="flex items-center justify-between px-3 py-1.5 bg-slate-950/90 border border-slate-800 rounded-xl text-xs font-mono">
+          <span id="quickWeightConversionText" class="text-slate-400 font-semibold">= 0 kg</span>
+          <span id="quickWeightTotalPreview" class="text-emerald-400 font-black text-sm">Rs. 0.00</span>
+        </div>
+      </div>
+
+      <!-- One-Tap Quick Weight Presets -->
+      <div class="mt-3">
+        <div class="text-[10px] text-slate-400 font-bold mb-1.5 flex items-center justify-between">
+          <span id="quickWeightPresetHint">⚡ එක ටැප් එකෙන් එකතු කරන්න (1-Tap Add):</span>
+        </div>
+        <div id="quickWeightPresetsGrid" class="grid grid-cols-4 gap-1.5"></div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="mt-3.5 flex gap-2">
+        <button type="button" id="quickWeightAddMoreBtn" onclick="POSManager.confirmQuickWeight('add')" class="hidden px-3 py-3 bg-amber-600 hover:bg-amber-500 active:scale-95 text-white rounded-xl font-extrabold text-xs transition shrink-0">
+          ➕ තව එකතු
+        </button>
+        <button type="button" id="quickWeightConfirmBtn" onclick="POSManager.confirmQuickWeight('replace')" class="flex-1 py-3 bg-gradient-to-r from-emerald-600 to-sky-600 hover:from-emerald-500 hover:to-sky-500 active:scale-95 text-white rounded-xl font-black text-sm shadow-lg shadow-emerald-950/50 transition flex items-center justify-center gap-1.5">
+          <span>✅</span> <span id="quickWeightConfirmLabel">එකතු කරන්න (Add)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="thermalReceiptPrintArea" class="printable-receipt-area"></div>
   <div id="barcodeStickerPrintArea" class="printable-barcode-sheet"></div>
   <div id="a4ReportPrintArea" class="printable-a4-report-area"></div>
